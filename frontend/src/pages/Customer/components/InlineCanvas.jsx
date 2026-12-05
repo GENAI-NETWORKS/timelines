@@ -8,6 +8,17 @@ import CameraCapture from './CameraCapture';
 const COLORS = ['#be4bf4', '#f43f5e', '#60a5fa', '#34d399', '#fbbf24', '#fb923c', '#ffffff', '#94a3b8', '#1e1e2e'];
 const SIZES = [1, 2, 4, 7, 12];
 
+const BACKEND = (import.meta.env.VITE_API_URL || '').replace(/\/api$/, '');
+
+function resolveImageUrl(url, bustCache = false) {
+  if (!url) return '';
+  if (url.startsWith('data:') || url.startsWith('blob:')) return url;
+  const fullUrl = url.startsWith('/') ? `${BACKEND}${url}` : url;
+  if (!bustCache) return fullUrl;
+  const sep = fullUrl.includes('?') ? '&' : '?';
+  return `${fullUrl}${sep}t=${Date.now()}`;
+}
+
 const TOOLS = [
   { id: 'select', label: 'Select', icon: '↖' },
   { id: 'pen', label: 'Pen', icon: Pen },
@@ -44,17 +55,19 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
   const [showLibrary, setShowLibrary] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
 
+  const loadFabricImage = (url) => {
+    const isLocalOrData = url.startsWith('data:') || url.startsWith('blob:');
+    const resolved = resolveImageUrl(url, !isLocalOrData);
+    return isLocalOrData
+      ? fabric.FabricImage.fromURL(resolved)
+      : fabric.FabricImage.fromURL(resolved, { crossOrigin: 'anonymous' });
+  };
+
   const handleDropImage = (url) => {
     const cvs = fabricRef.current;
-    if (!cvs) return;
-    
-    const fullUrl = url.startsWith('/') 
-      ? `${(import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace('/api', '')}${url}` 
-      : url;
+    if (!cvs || !url) return;
 
-    const corsUrl = `${fullUrl}?t=${Date.now()}`;
-
-    fabric.FabricImage.fromURL(corsUrl, { crossOrigin: 'anonymous' }).then(img => {
+    loadFabricImage(url).then(img => {
       if (img.width > width * 0.8) img.scaleToWidth(width * 0.8);
       if (img.getScaledHeight() > height * 0.8) img.scaleToHeight(height * 0.8);
       img.set({
@@ -134,8 +147,7 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
           // Check if library background already exists from JSON
           const prev = cvs.getObjects().find(o => o.data?.isLibraryBg);
           if (!prev) {
-            const corsUrl = `${backgroundImageUrl}?t=${Date.now()}`;
-            const img = await fabric.FabricImage.fromURL(corsUrl, { crossOrigin: 'anonymous' });
+            const img = await loadFabricImage(backgroundImageUrl);
             img.scaleToWidth(width);
             if (img.getScaledHeight() < height) img.scaleToHeight(height);
             img.set({
@@ -338,7 +350,6 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
 
       {/* Reference Images Strip */}
       {subItem && (() => {
-        const BACKEND = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace('/api', '');
         const refs = [
           { key: 'referenceImageUrl', label: 'Ref' },
           { key: 'frontDesignImageUrl', label: 'Front' },
@@ -350,7 +361,7 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-[10px] text-gray-400 font-semibold uppercase tracking-wider">Add to Canvas →</span>
             {refs.map(r => {
-              const url = subItem[r.key].startsWith('/') ? `${BACKEND}${subItem[r.key]}` : subItem[r.key];
+              const url = resolveImageUrl(subItem[r.key]);
               return (
                 <button key={r.key} title={`Add ${r.label} image to canvas`}
                   onClick={() => handleDropImage(subItem[r.key])}
@@ -381,11 +392,7 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
           const dropY = e.clientY - rect.top;
           const cvs = fabricRef.current;
           if (!cvs) return;
-          const fullUrl = url.startsWith('/')
-            ? `${(import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace('/api', '')}${url}`
-            : url;
-          const corsUrl = `${fullUrl}?t=${Date.now()}`;
-          fabric.FabricImage.fromURL(corsUrl, { crossOrigin: 'anonymous' }).then(img => {
+          loadFabricImage(url).then(img => {
             if (img.width > width * 0.6) img.scaleToWidth(width * 0.6);
             if (img.getScaledHeight() > height * 0.6) img.scaleToHeight(height * 0.6);
             img.set({

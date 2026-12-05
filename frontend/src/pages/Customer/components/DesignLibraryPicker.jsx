@@ -21,11 +21,11 @@ import {
   deleteDesignLibraryImage,
 } from '../../../api/designLibrary';
 
-const BACKEND = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace('/api', '');
+const BACKEND = (import.meta.env.VITE_API_URL || '').replace(/\/api$/, '');
 
 function thumb(url) {
   if (!url) return '';
-  if (url.startsWith('http')) return url;
+  if (url.startsWith('http') || url.startsWith('data:') || url.startsWith('blob:')) return url;
   return `${BACKEND}${url}`;
 }
 

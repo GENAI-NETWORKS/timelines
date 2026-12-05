@@ -8,7 +8,7 @@ const { protect, adminOnly, requirePermission } = require('../middleware/auth');
 const { v4: uuidv4 } = require('uuid');
 
 // ── Multer ─────────────────────────────────────────────────────────────────
-const { getStorage } = require('../utils/cloudinary');
+const { getStorage, resolveUploadedUrl } = require('../utils/cloudinary');
 const storage = getStorage('timelines/tailoring');
 const upload = multer({ storage, limits: { fileSize: 15 * 1024 * 1024 } });
 
@@ -170,7 +170,7 @@ const canAccessOrEditOrder = async (req, orderId) => {
 // ── GET /api/tailoring-orders ──────────────────────────────────────────────
 router.get('/', protect, async (req, res, next) => {
   try {
-    const { search = '', status, page = 1, limit = 20 } = req.query;
+    const { search = '', status, customerId, page = 1, limit = 20 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
     
@@ -181,6 +181,11 @@ router.get('/', protect, async (req, res, next) => {
     if (req.user.role !== 'admin' && !req.user.permissions?.orders) {
       whereClauses.push('(o.assignedToId = ? OR o.assignedToName = ?)');
       params.push(req.user.id, req.user.name);
+    }
+    
+    if (customerId) {
+      whereClauses.push('o.customerId = ?');
+      params.push(customerId);
     }
     
     if (status) {

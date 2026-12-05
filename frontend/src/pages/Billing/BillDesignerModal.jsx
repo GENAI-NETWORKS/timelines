@@ -15,6 +15,8 @@ import { searchCustomers } from '../../api/customers';
 import { getAssignableUsers } from '../../api/panelUsers';
 import { useAuth } from '../../context/AuthContext';
 import CameraQrScannerModal from './CameraQrScannerModal';
+import { getTailoringOrders, getTailoringOrder } from '../../api/tailoringOrders';
+import { getItemMeta } from '../Customer/components/ParticularRow';
 import toast from 'react-hot-toast';
 
 const HISTORY_KEY = 'timelines_billing_history';
@@ -24,7 +26,8 @@ function CustomerSelectDropdown({
   customerName,
   setCustomerName,
   customerPhone,
-  setCustomerPhone
+  setCustomerPhone,
+  onSelectCustomer
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -73,10 +76,12 @@ function CustomerSelectDropdown({
     if (!cust) {
       setCustomerName('Walk-in Customer');
       setCustomerPhone('');
+      onSelectCustomer?.(null);
       toast.success('Selected Walk-in Customer');
     } else {
       setCustomerName(cust.name || 'Customer');
       setCustomerPhone(cust.phone || '');
+      onSelectCustomer?.(cust);
       toast.success(`Selected: ${cust.name}`);
     }
     setOpen(false);
@@ -291,17 +296,59 @@ export default function BillDesignerModal({
   });
   const [cashier, setCashier] = useState(() => user?.name || editRecord?.cashier || 'Admin');
   const [panelUsers, setPanelUsers] = useState([]);
+  const [billTitle, setBillTitle] = useState(() => editRecord?.billTitle || 'RETAIL CASH MEMO / BILL');
   const [customerName, setCustomerName] = useState(() => editRecord?.customerName || 'Walk-in Customer');
   const [customerPhone, setCustomerPhone] = useState(() => editRecord?.customerPhone || '');
+  const [customerAddress, setCustomerAddress] = useState(() => editRecord?.customerAddress || '');
   const [paymentMode, setPaymentMode] = useState(() => editRecord?.paymentMode || 'Cash');
   const [cashTendered, setCashTendered] = useState('');
   const [footerNotes, setFooterNotes] = useState('Thank you for shopping with us! Please visit again.');
+  const [termsText, setTermsText] = useState('Goods once sold cannot be returned without bill.');
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Advance Payment & Proof
   const [advanceAmount, setAdvanceAmount] = useState(() => Number(editRecord?.advanceAmount) || 0);
   const [advanceProofUrl, setAdvanceProofUrl] = useState(() => editRecord?.advanceProofUrl || '');
+
+  // Order auto-generation state
+  const [ordersList, setOrdersList] = useState([]);
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderDropdownOpen, setOrderDropdownOpen] = useState(false);
+  const [loadingOrder, setLoadingOrder] = useState(false);
+  const [linkedOrder, setLinkedOrder] = useState(null);
+  const [customerOrders, setCustomerOrders] = useState([]);
+  const orderPickerRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    getTailoringOrders({ limit: 50 })
+      .then((res) => {
+        if (active) setOrdersList(res.data?.orders || []);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (orderPickerRef.current && !orderPickerRef.current.contains(e.target)) {
+        setOrderDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    if (!q) return ordersList;
+    return ordersList.filter((o) =>
+      (o.orderNo && o.orderNo.toLowerCase().includes(q)) ||
+      (o.customer?.name && o.customer.name.toLowerCase().includes(q)) ||
+      (o.customer?.phone && o.customer.phone.includes(q))
+    );
+  }, [ordersList, orderSearch]);
 
   // Reset submitted state whenever a new bill is generated/changed
   useEffect(() => {
@@ -330,9 +377,10 @@ export default function BillDesignerModal({
   const [showWords, setShowWords] = useState(true);
   const [showQrCode, setShowQrCode] = useState(true);
 
-  // Discount (always flat ₹ — no % toggle)
+  // Discount (flat ₹ or %)
   const [discountVal, setDiscountVal] = useState(() => Number(editRecord?.discountAmount) || 0);
-  const [taxRate, setTaxRate] = useState(() => Number(editRecord?.taxRate) || 0); // 0%, 5%, 12%, 18%
+  const [discountType, setDiscountType] = useState('flat'); // 'flat' | 'percent'
+  const [taxRate, setTaxRate] = useState(() => Number(editRecord?.taxRate) || 0); // 0%, 5%, 12%, 18%, or custom
   const [roundOff, setRoundOff] = useState(true);
 
   // Bill Items
@@ -534,6 +582,147 @@ export default function BillDesignerModal({
     );
   };
 
+  const mapOrderToBillItems = (order) => {
+    return (order.items || []).map((item, idx) => {
+      const baseMeta = getItemMeta(item.itemType);
+      const customCfg = item.customConfig || item.details?.customConfig;
+      const meta = customCfg ? { ...baseMeta, ...customCfg } : baseMeta;
+      const displayName = item.customName || item.details?.customName || meta.label || 'Tailoring Item';
+      const subs = Array.isArray(item.subItems) ? item.subItems : [];
+      const qty = Number(item.quantity) || subs.length || 1;
+
+      let itemTotal = 0;
+      subs.forEach((sub) => {
+        itemTotal += parseFloat(sub.price || 0);
+        if (sub.source !== 'CUSTOMER') itemTotal += parseFloat(sub.sourcePrice || 0);
+        if (meta.hasLining && sub.liningSource !== 'CUSTOMER') {
+          itemTotal += parseFloat(sub.liningPrice || 0);
+        }
+        itemTotal += parseFloat(sub.aryaWorkPrice || 0);
+      });
+
+      const unitPrice = qty > 0 ? Number((itemTotal / qty).toFixed(2)) : 0;
+
+      return {
+        id: `order_item_${item.id || idx}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        productId: null,
+        barcode: order.orderNo || '',
+        name: displayName,
+        note: order.orderNo ? `Order ${order.orderNo}` : '',
+        quantity: qty,
+        price: unitPrice,
+      };
+    });
+  };
+
+  // Auto-generate bill items & customer info from a TailoringOrder
+  const loadOrderIntoBill = async (orderId) => {
+    if (!orderId) return;
+    setLoadingOrder(true);
+    try {
+      const res = await getTailoringOrder(orderId);
+      const order = res.data;
+      if (!order) {
+        toast.error('Order not found');
+        return;
+      }
+
+      if (order.customer) {
+        setCustomerName(order.customer.name || 'Customer');
+        setCustomerPhone(order.customer.phone || '');
+        setCustomerAddress(order.customer.address || '');
+      }
+
+      const generatedItems = mapOrderToBillItems(order);
+
+      setItems(generatedItems);
+      setLinkedOrder({
+        id: order.id,
+        orderNo: order.orderNo,
+        status: order.status,
+        deliveryDate: order.deliveryDate,
+      });
+      setIsSubmitted(false);
+      setOrderDropdownOpen(false);
+      setOrderSearch('');
+      toast.success(`Bill generated from ${order.orderNo || 'order'} (${generatedItems.length} items)`);
+    } catch (err) {
+      console.error('Failed to load order for billing:', err);
+      toast.error('Could not load order details');
+    } finally {
+      setLoadingOrder(false);
+    }
+  };
+
+  const loadAllCustomerOrdersIntoBill = async (ordersToLoad) => {
+    if (!ordersToLoad?.length) return;
+    setLoadingOrder(true);
+    try {
+      const results = await Promise.all(ordersToLoad.map((o) => getTailoringOrder(o.id)));
+      const allItems = results.flatMap((r) => (r.data ? mapOrderToBillItems(r.data) : []));
+      setItems(allItems);
+      setLinkedOrder({
+        id: 'ALL',
+        orderNo: `${ordersToLoad.length} Orders`,
+      });
+      setIsSubmitted(false);
+      toast.success(`Bill generated from all ${ordersToLoad.length} orders (${allItems.length} items)`);
+    } catch {
+      toast.error('Could not load all orders');
+    } finally {
+      setLoadingOrder(false);
+    }
+  };
+
+  const handleCustomerSelected = async (cust) => {
+    if (!cust) {
+      setCustomerAddress('');
+      setLinkedOrder(null);
+      setCustomerOrders([]);
+      return;
+    }
+    setCustomerAddress(cust.address || '');
+    setLoadingOrder(true);
+    try {
+      const res = await getTailoringOrders({
+        customerId: cust.customerId,
+        search: cust.phone || cust.name || '',
+        limit: 25,
+      });
+      const rawOrders = res.data?.orders || [];
+      const custOrders = rawOrders.filter(
+        (o) => o.customerId === cust.customerId || o.customer?.customerId === cust.customerId
+      );
+      setCustomerOrders(custOrders);
+      if (custOrders.length > 0) {
+        await loadOrderIntoBill(custOrders[0].id);
+      } else {
+        setLinkedOrder(null);
+        toast(`No tailoring orders found for ${cust.name}`, { icon: 'ℹ️' });
+      }
+    } catch {
+      toast.error('Could not fetch customer orders');
+    } finally {
+      setLoadingOrder(false);
+    }
+  };
+
+  // Add a blank editable row directly in the table
+  const handleAddBlankRow = () => {
+    setItems((prev) => [
+      ...prev,
+      {
+        id: 'item_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+        productId: null,
+        barcode: '',
+        name: 'New Item',
+        note: '',
+        quantity: 1,
+        price: 0,
+      },
+    ]);
+  };
+
   // Remove single item
   const handleRemoveItem = (id) => {
     setItems((prev) => prev.filter((i) => i.id !== id));
@@ -543,6 +732,10 @@ export default function BillDesignerModal({
   const handleClearBill = () => {
     if (items.length > 0 && !window.confirm('Clear all items from this bill?')) return;
     setItems([]);
+    setLinkedOrder(null);
+    setCustomerOrders([]);
+    setDiscountVal(0);
+    setAdvancePaid(0);
     setBillNo(generateBillNumber());
     setCashTendered('');
     setIsSubmitted(false);
@@ -557,8 +750,11 @@ export default function BillDesignerModal({
   const discountAmount = useMemo(() => {
     const val = Number(discountVal) || 0;
     if (val <= 0) return 0;
-    return Math.min(subtotal, val); // Always flat ₹
-  }, [subtotal, discountVal]);
+    if (discountType === 'percent') {
+      return Math.min(subtotal, (subtotal * Math.min(100, val)) / 100);
+    }
+    return Math.min(subtotal, val);
+  }, [subtotal, discountVal, discountType]);
 
   const taxableAmount = Math.max(0, subtotal - discountAmount);
   const taxAmount = (taxableAmount * (Number(taxRate) || 0)) / 100;
@@ -614,6 +810,7 @@ export default function BillDesignerModal({
   const saveToHistory = () => {
     const billRecord = {
       billNo,
+      billTitle,
       date: billDate,
       items,
       subtotal,
@@ -625,9 +822,12 @@ export default function BillDesignerModal({
       balanceAmount,
       customerName,
       customerPhone,
+      customerAddress,
       paymentMode,
       paperSize,
       storeInfo,
+      footerNotes,
+      termsText,
       timestamp: Date.now(),
     };
     try {
@@ -642,14 +842,19 @@ export default function BillDesignerModal({
   // Load a bill from history
   const handleLoadBill = (histBill) => {
     setBillNo(histBill.billNo);
+    if (histBill.billTitle) setBillTitle(histBill.billTitle);
     setBillDate(histBill.date || new Date().toISOString().slice(0, 16));
     setItems(histBill.items || []);
     setCustomerName(histBill.customerName || 'Walk-in Customer');
     setCustomerPhone(histBill.customerPhone || '');
+    setCustomerAddress(histBill.customerAddress || '');
+    setAdvanceAmount(histBill.advanceAmount ?? histBill.advancePaid ?? 0);
     setPaymentMode(histBill.paymentMode || 'Cash');
     if (histBill.advanceAmount !== undefined) setAdvanceAmount(Number(histBill.advanceAmount) || 0);
     if (histBill.advanceProofUrl) setAdvanceProofUrl(histBill.advanceProofUrl);
     if (histBill.taxRate !== undefined) setTaxRate(histBill.taxRate);
+    if (histBill.footerNotes) setFooterNotes(histBill.footerNotes);
+    if (histBill.termsText) setTermsText(histBill.termsText);
     if (histBill.paperSize) setPaperSize(histBill.paperSize);
     else if (histBill.layoutMode) setPaperSize(histBill.layoutMode === 'thermal' ? 'thermal' : 'a4');
     setShowHistory(false);
@@ -1004,7 +1209,7 @@ export default function BillDesignerModal({
             ` : ''}
 
             <hr class="divider" />
-            <div class="bill-title">RETAIL INVOICE / CASH BILL</div>
+            <div class="bill-title">${billTitle || 'RETAIL INVOICE / CASH BILL'}</div>
             <hr class="divider" />
 
             <div class="meta-grid">
@@ -1016,11 +1221,12 @@ export default function BillDesignerModal({
                 <span>Cashier: ${cashier}</span>
                 <span>Mode: <strong>${paymentMode}</strong></span>
               </div>
-              ${showCustomerDetails && (customerName || customerPhone) ? `
+              ${showCustomerDetails && (customerName || customerPhone || customerAddress) ? `
                 <div class="meta-row">
                   <span>Customer: <strong>${customerName || 'Walk-in'}</strong></span>
                   ${customerPhone ? `<span>Ph: <strong>${customerPhone}</strong></span>` : ''}
                 </div>
+                ${customerAddress ? `<div class="meta-row"><span>Address: ${customerAddress}</span></div>` : ''}
               ` : ''}
             </div>
 
@@ -1041,6 +1247,7 @@ export default function BillDesignerModal({
                     <td class="text-left">${idx + 1}</td>
                     <td class="text-left">
                       <div class="bold">${it.name}</div>
+                      ${it.note ? `<div style="font-size: ${isA4 ? '12px' : '11px'}; font-weight: 600; color: #333;">${it.note}</div>` : ''}
                       ${it.barcode ? `<div style="font-size: ${isA4 ? '12px' : '11px'}; font-weight: 700; color: #000;">${it.barcode}</div>` : ''}
                     </td>
                     <td class="text-center">${it.quantity}</td>
@@ -1126,7 +1333,7 @@ export default function BillDesignerModal({
             <hr class="divider" />
             <div class="footer-notes">
               <p style="font-weight: 800; color: #000;">${footerNotes}</p>
-              <p style="font-size: ${isA4 ? '12px' : '11px'}; font-weight: 700; margin-top: 2px; color: #000;">Goods once sold cannot be returned without bill.</p>
+              ${termsText ? `<p style="font-size: ${isA4 ? '12px' : '11px'}; font-weight: 700; margin-top: 2px; color: #000;">${termsText}</p>` : ''}
             </div>
 
             ${!isThermal ? `
@@ -1342,6 +1549,26 @@ export default function BillDesignerModal({
                   </p>
                 )}
               </div>
+              <div>
+                <label className="label">Bill Heading / Title</label>
+                <input
+                  type="text"
+                  className="input text-xs"
+                  value={billTitle}
+                  onChange={(e) => setBillTitle(e.target.value)}
+                  placeholder="RETAIL CASH MEMO / BILL"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="label">Terms / Return Policy</label>
+                <input
+                  type="text"
+                  className="input text-xs"
+                  value={termsText}
+                  onChange={(e) => setTermsText(e.target.value)}
+                  placeholder="Goods once sold cannot be returned without bill."
+                />
+              </div>
             </div>
 
             <div className="pt-2 border-t border-gray-200">
@@ -1436,6 +1663,88 @@ export default function BillDesignerModal({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* LEFT: Bill Builder (7 Cols) */}
           <div className="lg:col-span-7 space-y-4">
+            {/* Auto-Generate Bill from Order */}
+            <div ref={orderPickerRef} className="card p-3.5 space-y-2 relative z-40 border-brand-200 bg-brand-50/30">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs font-bold text-gray-800 uppercase tracking-wider flex items-center gap-1.5">
+                  <FileText className="w-4 h-4 text-brand-600" /> Auto-Generate Bill from Order
+                </span>
+                {linkedOrder && (
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold font-mono">
+                      Linked: {linkedOrder.orderNo || 'Order'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => loadOrderIntoBill(linkedOrder.id)}
+                      className="text-brand-600 hover:underline font-semibold"
+                      title="Reload latest items & prices from this order"
+                    >
+                      Re-sync
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLinkedOrder(null)}
+                      className="text-gray-400 hover:text-rose-600"
+                      title="Unlink order"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  className="input pl-8 pr-8 text-xs bg-white"
+                  placeholder="Search order by Order No (ORD-...), customer name, or phone to auto-generate bill..."
+                  value={orderSearch}
+                  onFocus={() => setOrderDropdownOpen(true)}
+                  onChange={(e) => {
+                    setOrderSearch(e.target.value);
+                    setOrderDropdownOpen(true);
+                  }}
+                />
+                {loadingOrder && (
+                  <Loader className="w-3.5 h-3.5 animate-spin text-brand-600 absolute right-3 top-1/2 -translate-y-1/2" />
+                )}
+
+                {orderDropdownOpen && (
+                  <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-brand-200 rounded-xl shadow-2xl max-h-60 overflow-y-auto z-50 divide-y divide-gray-100 text-xs">
+                    {filteredOrders.length === 0 ? (
+                      <div className="p-3 text-center text-gray-400">No matching orders found.</div>
+                    ) : (
+                      filteredOrders.slice(0, 15).map((o) => (
+                        <button
+                          key={o.id}
+                          type="button"
+                          onClick={() => loadOrderIntoBill(o.id)}
+                          className="w-full text-left px-3 py-2 hover:bg-brand-50 flex items-center justify-between gap-2 transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-gray-900 flex items-center gap-2">
+                              <span className="font-mono text-brand-700">{o.orderNo || 'No Order #'}</span>
+                              <span className="truncate">{o.customer?.name || 'Walk-in'}</span>
+                            </div>
+                            <div className="text-[10px] text-gray-500 flex items-center gap-2">
+                              {o.customer?.phone && <span>📞 {o.customer.phone}</span>}
+                              <span>{o._count?.items || 0} item(s)</span>
+                              {o.status && <span className="px-1.5 py-0.2 rounded bg-gray-100 text-gray-700">{o.status}</span>}
+                            </div>
+                          </div>
+                          <span className="text-[11px] font-semibold text-brand-600 shrink-0 flex items-center gap-1">
+                            Load <ArrowRight className="w-3 h-3" />
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* Bill Meta Row: Bill No, Date, Customer */}
             <div className="card p-3.5 space-y-3 relative z-30">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
@@ -1473,8 +1782,54 @@ export default function BillDesignerModal({
                   setCustomerName={setCustomerName}
                   customerPhone={customerPhone}
                   setCustomerPhone={setCustomerPhone}
+                  onSelectCustomer={handleCustomerSelected}
                 />
               </div>
+
+              {customerName !== 'Walk-in Customer' && (
+                <div className="space-y-2 text-xs">
+                  <div>
+                    <label className="label">Customer Address (Optional)</label>
+                    <input
+                      type="text"
+                      className="input text-xs"
+                      placeholder="Customer address on bill..."
+                      value={customerAddress}
+                      onChange={(e) => setCustomerAddress(e.target.value)}
+                    />
+                  </div>
+                  {customerOrders.length > 1 && (
+                    <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                      <span className="text-[11px] font-semibold text-gray-500">Customer Orders:</span>
+                      {customerOrders.map((o) => (
+                        <button
+                          key={o.id}
+                          type="button"
+                          onClick={() => loadOrderIntoBill(o.id)}
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold border transition-colors ${
+                            linkedOrder?.id === o.id
+                              ? 'bg-brand-600 text-white border-brand-600'
+                              : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-brand-50 hover:border-brand-300'
+                          }`}
+                        >
+                          {o.orderNo || 'Order'}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => loadAllCustomerOrdersIntoBill(customerOrders)}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition-colors ${
+                          linkedOrder?.id === 'ALL'
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                        }`}
+                      >
+                        All Orders ({customerOrders.length})
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Product Scanner / Picker & Custom Item Bar */}
@@ -1633,9 +1988,18 @@ export default function BillDesignerModal({
                 <span className="text-xs font-bold text-gray-800 uppercase tracking-wider">
                   Bill Line Items ({items.length})
                 </span>
-                <span className="text-xs text-gray-500">
-                  Total Qty: <strong className="text-gray-900">{totalQuantity}</strong>
-                </span>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleAddBlankRow}
+                    className="text-xs text-brand-600 font-semibold hover:underline flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" /> Add Row
+                  </button>
+                  <span className="text-xs text-gray-500">
+                    Total Qty: <strong className="text-gray-900">{totalQuantity}</strong>
+                  </span>
+                </div>
               </div>
 
               <div className="table-wrapper border-0 rounded-none max-h-72 overflow-y-auto">
@@ -1669,6 +2033,13 @@ export default function BillDesignerModal({
                               className="w-full bg-transparent font-medium text-gray-900 focus:outline-none focus:border-b border-brand-500"
                               value={it.name}
                               onChange={(e) => handleUpdateItem(it.id, 'name', e.target.value)}
+                            />
+                            <input
+                              type="text"
+                              className="w-full bg-transparent text-[10px] text-gray-500 focus:outline-none focus:border-b border-brand-300 mt-0.5"
+                              placeholder="Optional note / details..."
+                              value={it.note || ''}
+                              onChange={(e) => handleUpdateItem(it.id, 'note', e.target.value)}
                             />
                             {it.barcode && (
                               <span className="font-mono text-[10px] text-gray-400 block">
@@ -1738,15 +2109,26 @@ export default function BillDesignerModal({
               </div>
             </div>
 
-            {/* Calculations: Discounts, Tax, Payment */}
+            {/* Calculations: Discounts, Tax, Advance, Payment */}
             <div className="card p-3.5 space-y-3 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 {/* Discount */}
                 <div>
-                  <label className="label">Discount (₹)</label>
+                  <label className="label flex items-center justify-between">
+                    <span>Discount ({discountType === 'percent' ? '%' : '₹'})</span>
+                    <button
+                      type="button"
+                      onClick={() => setDiscountType(discountType === 'flat' ? 'percent' : 'flat')}
+                      className="text-[10px] text-brand-600 font-semibold hover:underline"
+                      title="Switch between flat ₹ and %"
+                    >
+                      Switch to {discountType === 'flat' ? '%' : '₹'}
+                    </button>
+                  </label>
                   <input
                     type="number"
                     min="0"
+                    max={discountType === 'percent' ? 100 : undefined}
                     step="0.1"
                     className="input text-xs"
                     placeholder="0"
@@ -1757,17 +2139,47 @@ export default function BillDesignerModal({
 
                 {/* Tax / GST */}
                 <div>
-                  <label className="label">Tax / GST</label>
-                  <select
-                    className="select text-xs"
-                    value={taxRate}
-                    onChange={(e) => setTaxRate(parseFloat(e.target.value) || 0)}
-                  >
-                    <option value={0}>0% (No Tax)</option>
-                    <option value={5}>5% (CGST 2.5% + SGST 2.5%)</option>
-                    <option value={12}>12% (CGST 6% + SGST 6%)</option>
-                    <option value={18}>18% (CGST 9% + SGST 9%)</option>
-                  </select>
+                  <label className="label">Tax / GST (%)</label>
+                  <div className="flex gap-1">
+                    <select
+                      className="select text-xs flex-1"
+                      value={[0, 5, 12, 18].includes(taxRate) ? taxRate : 'custom'}
+                      onChange={(e) => {
+                        if (e.target.value === 'custom') return;
+                        setTaxRate(parseFloat(e.target.value) || 0);
+                      }}
+                    >
+                      <option value={0}>0%</option>
+                      <option value={5}>5%</option>
+                      <option value={12}>12%</option>
+                      <option value={18}>18%</option>
+                      <option value="custom">Custom</option>
+                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      className="input text-xs w-14 text-center"
+                      value={taxRate}
+                      onChange={(e) => setTaxRate(Math.max(0, parseFloat(e.target.value) || 0))}
+                      title="Custom GST %"
+                    />
+                  </div>
+                </div>
+
+                {/* Advance Paid */}
+                <div>
+                  <label className="label">Advance Paid (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    className="input text-xs"
+                    placeholder="0"
+                    value={advanceAmount || ''}
+                    onChange={(e) => setAdvanceAmount(parseFloat(e.target.value) || 0)}
+                  />
                 </div>
 
                 {/* Payment Mode */}
@@ -1782,6 +2194,7 @@ export default function BillDesignerModal({
                     <option value="Scanner">Scanner</option>
                     <option value="phone number">phone number</option>
                     <option value="Cash">Cash</option>
+                    <option value="Card">Card</option>
                   </select>
                 </div>
               </div>
@@ -1940,7 +2353,7 @@ export default function BillDesignerModal({
 
                 <div className="border-t border-dashed border-gray-400 my-2" />
                 <div className="text-center font-extrabold text-sm uppercase tracking-wider">
-                  RETAIL CASH MEMO / BILL
+                  {billTitle || 'RETAIL CASH MEMO / BILL'}
                 </div>
                 <div className="border-t border-dashed border-gray-400 my-2" />
 
@@ -1954,11 +2367,16 @@ export default function BillDesignerModal({
                     <span>Cashier: {cashier}</span>
                     <span>Mode: <strong>{paymentMode}</strong></span>
                   </div>
-                  {showCustomerDetails && (customerName || customerPhone) && (
-                    <div className="flex justify-between">
-                      <span>Customer: {customerName}</span>
-                      {customerPhone && <span>Ph: {customerPhone}</span>}
-                    </div>
+                  {showCustomerDetails && (customerName || customerPhone || customerAddress) && (
+                    <>
+                      <div className="flex justify-between">
+                        <span>Customer: {customerName}</span>
+                        {customerPhone && <span>Ph: {customerPhone}</span>}
+                      </div>
+                      {customerAddress && (
+                        <div className="text-[11px] text-gray-600">Address: {customerAddress}</div>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -1988,6 +2406,9 @@ export default function BillDesignerModal({
                           <td className="text-left align-top">{idx + 1}</td>
                           <td className="text-left align-top font-semibold">
                             <div>{it.name}</div>
+                            {it.note && (
+                              <div className="text-[11px] text-gray-500 font-normal">{it.note}</div>
+                            )}
                             {it.barcode && (
                               <div className="text-[11px] text-gray-400 font-normal">Code: {it.barcode}</div>
                             )}
@@ -2092,6 +2513,7 @@ export default function BillDesignerModal({
                 {/* Footer notes */}
                 <div className="text-center text-xs text-gray-500 space-y-1">
                   <p>{footerNotes}</p>
+                  {termsText && <p className="text-[11px] text-gray-400">{termsText}</p>}
                   <p>*** Have a Wonderful Day ***</p>
                 </div>
               </div>

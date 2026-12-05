@@ -5,10 +5,11 @@
  * Supports multiple sub-items (quantity > 1) with per-item theming.
  */
 import React, { useState, useEffect, useRef } from 'react';
-import { Trash2, Plus, ChevronDown, ChevronUp, FileText, Image as ImageIcon, Ruler, Scissors, Copy, Layers, Text, Palette, Bookmark, Sparkles, SlidersHorizontal } from 'lucide-react';
+import { Trash2, Plus, ChevronDown, ChevronUp, FileText, Image as ImageIcon, Ruler, Scissors, Copy, Layers, Text, Palette, Bookmark, Sparkles, SlidersHorizontal, Camera } from 'lucide-react';
 import ParticularRow, { getItemMeta, ITEM_TYPES } from './ParticularRow';
 import ImageUploadSlot from './ImageUploadSlot';
 import PresetManagerModal from './PresetManagerModal';
+import CameraCapture from './CameraCapture';
 import { getOrderItemPresets } from '../../../api/orderItemPresets';
 import toast from 'react-hot-toast';
 const THEMES = [
@@ -176,6 +177,8 @@ const ItemCard = React.memo(function ItemCard({ item, rowIndex, theme, onUpdate,
       details: { ...(item.details || {}), customConfig: newConfig }
     });
   };
+
+  const [cameraSection, setCameraSection] = useState(null);
 
   const handleImageUpload = async (field, file) => {
     if (!orderId || !item.id) { toast.error('Save the order first.'); return; }
@@ -496,7 +499,7 @@ const ItemCard = React.memo(function ItemCard({ item, rowIndex, theme, onUpdate,
                           ? `bg-white ${theme.text} border-b-2 ${theme.border.replace('border-', 'border-b-')} shadow-sm`
                           : 'text-gray-400 hover:text-gray-600'
                       }`}>
-                      📏 Measurement Blouse
+                      📏 Measurements
                     </button>
                     <div className={`w-px ${theme.border} bg-current opacity-20`} />
                     <button
@@ -646,10 +649,37 @@ const ItemCard = React.memo(function ItemCard({ item, rowIndex, theme, onUpdate,
                         small={true}
                       />
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setCameraSection(section)}
+                      className="w-14 h-14 rounded-lg border-2 border-dashed border-emerald-300 hover:border-emerald-500 bg-emerald-50/50 hover:bg-emerald-50 text-emerald-700 flex flex-col items-center justify-center gap-0.5 transition-colors shrink-0"
+                      title={`Take photo for ${section} design`}
+                    >
+                      <Camera className="w-4 h-4" />
+                      <span className="text-[9px] font-semibold">Camera</span>
+                    </button>
                   </div>
                 );
               })}
             </div>
+          )}
+
+          {cameraSection && (
+            <CameraCapture
+              onClose={() => setCameraSection(null)}
+              onCapture={async (dataUrl) => {
+                const targetSection = cameraSection;
+                try {
+                  const res = await fetch(dataUrl);
+                  const blob = await res.blob();
+                  const file = new File([blob], `${targetSection}-camera-${Date.now()}.jpg`, { type: blob.type || 'image/jpeg' });
+                  await handleImageUpload(`${targetSection}DesignImageUrl`, file);
+                } catch {
+                  toast.error('Could not save camera photo.');
+                }
+              }}
+            />
           )}
         </div>
       )}

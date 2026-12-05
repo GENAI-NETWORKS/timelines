@@ -9,7 +9,7 @@ const { logCreate, logUpdate, logDelete } = require('../utils/auditLogger');
 const { v4: uuidv4 } = require('uuid');
 
 // ─── Multer setup ─────────────────────────────────────────────────────────
-const { getStorage } = require('../utils/cloudinary');
+const { getStorage, resolveUploadedUrl } = require('../utils/cloudinary');
 const storage = getStorage('timelines/sketches');
 const upload = multer({ storage, limits: { fileSize: 10 * 1024 * 1024 } });
 
