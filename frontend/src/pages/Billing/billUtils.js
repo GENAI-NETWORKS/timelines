@@ -258,3 +258,35 @@ export function getProductStickerUrl(product) {
   const code = product.barcode || product.id || 'ITEM';
   return `${base}/bill/view/${encodeURIComponent(code)}`;
 }
+
+/**
+ * Parse stored advanceProofUrl (single URL string or JSON array of URLs) into an array of URLs.
+ */
+export function parseProofUrls(val) {
+  if (!val) return [];
+  if (Array.isArray(val)) return val.filter(Boolean);
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed) ? parsed.filter(Boolean) : [trimmed];
+      } catch {
+        return [trimmed];
+      }
+    }
+    return [trimmed];
+  }
+  return [];
+}
+
+/**
+ * Serialize 0, 1, or 2 proof photo URLs into advanceProofUrl string for DB storage.
+ */
+export function serializeProofUrls(urls = []) {
+  const clean = (Array.isArray(urls) ? urls : []).filter(Boolean);
+  if (clean.length === 0) return '';
+  if (clean.length === 1) return clean[0];
+  return JSON.stringify(clean);
+}

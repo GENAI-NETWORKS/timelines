@@ -7,7 +7,7 @@ import {
   ImagePlus, Eye, X
 } from 'lucide-react';
 import { getBillingRecords, updateBillingRecordPayment, uploadBillingRecordPhoto } from '../../api/billingRecords';
-import { formatINR } from './billUtils';
+import { formatINR, parseProofUrls } from './billUtils';
 import Pagination from '../../components/UI/Pagination';
 import toast from 'react-hot-toast';
 
@@ -212,7 +212,11 @@ export default function PaymentRecords() {
             >
               <X className="w-5 h-5" /> Close
             </button>
-            <img src={viewPhotoUrl} alt="Reference" className="w-full max-h-[80vh] object-contain rounded-xl shadow-2xl" />
+            <div className="grid grid-cols-1 gap-3 max-h-[80vh] overflow-y-auto">
+              {parseProofUrls(viewPhotoUrl).map((src, i) => (
+                <img key={i} src={src} alt={`Reference ${i + 1}`} className="w-full max-h-[75vh] object-contain rounded-xl shadow-2xl bg-black/20" />
+              ))}
+            </div>
           </div>
         </div>
       )}

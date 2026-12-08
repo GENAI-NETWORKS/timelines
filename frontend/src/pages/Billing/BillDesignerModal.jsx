@@ -6,7 +6,7 @@ import {
   Loader, CheckCircle2, Wallet, ImagePlus, Eye, Camera
 } from 'lucide-react';
 import Modal from '../../components/UI/Modal';
-import { numberToWordsIndian, generateBillNumber, formatINR, parseScannedCode } from './billUtils';
+import { numberToWordsIndian, generateBillNumber, formatINR, parseScannedCode, parseProofUrls, serializeProofUrls } from './billUtils';
 import { saveBillingRecord, updateBillingRecord } from '../../api/billingRecords';
 import { getProductByBarcode } from '../../api/billingProducts';
 import { searchCustomers } from '../../api/customers';
@@ -305,9 +305,13 @@ export default function BillDesignerModal({
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Advance Payment & Proof
+  // Advance Payment & Proof (supports up to 2 photos)
   const [advanceAmount, setAdvanceAmount] = useState(() => Number(editRecord?.advanceAmount) || 0);
-  const [advanceProofUrl, setAdvanceProofUrl] = useState(() => editRecord?.advanceProofUrl || '');
+  const [advanceProofPhotos, setAdvanceProofPhotos] = useState(() => {
+    const arr = parseProofUrls(editRecord?.advanceProofUrl);
+    return [arr[0] || '', arr[1] || ''];
+  });
+  const advanceProofUrl = useMemo(() => serializeProofUrls(advanceProofPhotos), [advanceProofPhotos]);
 
   // Order auto-generation state
   const [ordersList, setOrdersList] = useState([]);
@@ -732,7 +736,8 @@ export default function BillDesignerModal({
     setLinkedOrder(null);
     setCustomerOrders([]);
     setDiscountVal(0);
-    setAdvancePaid(0);
+    setAdvanceAmount(0);
+    setAdvanceProofPhotos(['', '']);
     setBillNo(generateBillNumber());
     setCashTendered('');
     setIsSubmitted(false);
@@ -842,7 +847,12 @@ export default function BillDesignerModal({
     setAdvanceAmount(histBill.advanceAmount ?? histBill.advancePaid ?? 0);
     setPaymentMode(histBill.paymentMode || 'Cash');
     if (histBill.advanceAmount !== undefined) setAdvanceAmount(Number(histBill.advanceAmount) || 0);
-    if (histBill.advanceProofUrl) setAdvanceProofUrl(histBill.advanceProofUrl);
+    if (histBill.advanceProofUrl) {
+      const arr = parseProofUrls(histBill.advanceProofUrl);
+      setAdvanceProofPhotos([arr[0] || '', arr[1] || '']);
+    } else {
+      setAdvanceProofPhotos(['', '']);
+    }
     if (histBill.taxRate !== undefined) setTaxRate(histBill.taxRate);
     if (histBill.footerNotes) setFooterNotes(histBill.footerNotes);
     if (histBill.termsText) setTermsText(histBill.termsText);
@@ -853,7 +863,7 @@ export default function BillDesignerModal({
   };
 
   // Upload proof photo of advance payment (converts to base64 immediately)
-  const handleAdvanceProofFile = (e) => {
+  const handleAdvanceProofFile = (slotIndex, e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
@@ -862,8 +872,12 @@ export default function BillDesignerModal({
     }
     const reader = new FileReader();
     reader.onload = (ev) => {
-      setAdvanceProofUrl(ev.target.result);
-      toast.success('Advance payment proof photo attached!');
+      setAdvanceProofPhotos((prev) => {
+        const next = [...prev];
+        next[slotIndex] = ev.target.result;
+        return next;
+      });
+      toast.success(`Advance proof photo ${slotIndex + 1} attached!`);
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -2209,42 +2223,49 @@ export default function BillDesignerModal({
                 </div>
 
                 <div>
-                  <label className="label">Upload Advance Proof Photo</label>
-                  <div className="flex items-center gap-3">
-                    {advanceProofUrl ? (
-                      <div className="relative w-16 h-16 rounded-xl border-2 border-purple-300 overflow-hidden group shadow-sm bg-white shrink-0">
-                        <img src={advanceProofUrl} alt="Advance Proof" className="w-full h-full object-cover" />
-                        <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => window.open(advanceProofUrl, '_blank')}
-                            className="w-6 h-6 rounded-full bg-white/80 hover:bg-white text-gray-900 flex items-center justify-center cursor-pointer"
-                            title="View Full Photo"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setAdvanceProofUrl('')}
-                            className="w-6 h-6 rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
-                            title="Remove Photo"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
+                  <label className="label">Upload Advance Proof Photos</label>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {[0, 1].map((slotIdx) => {
+                      const photoUrl = advanceProofPhotos[slotIdx];
+                      return photoUrl ? (
+                        <div key={slotIdx} className="relative h-16 rounded-xl border-2 border-purple-300 overflow-hidden group shadow-sm bg-white">
+                          <img src={photoUrl} alt={`Advance Proof ${slotIdx + 1}`} className="w-full h-full object-cover" />
+                          <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => window.open(photoUrl, '_blank')}
+                              className="w-6 h-6 rounded-full bg-white/80 hover:bg-white text-gray-900 flex items-center justify-center cursor-pointer"
+                              title={`View Photo ${slotIdx + 1}`}
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAdvanceProofPhotos((prev) => {
+                                const next = [...prev];
+                                next[slotIdx] = '';
+                                return next;
+                              })}
+                              className="w-6 h-6 rounded-full bg-rose-500 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                              title={`Remove Photo ${slotIdx + 1}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ) : (
-                      <label className="flex-1 cursor-pointer flex items-center justify-center gap-2 border-2 border-dashed border-purple-200 hover:border-purple-400 bg-white hover:bg-purple-50/50 py-2.5 px-3 rounded-xl transition-all">
-                        <ImagePlus className="w-4 h-4 text-purple-600" />
-                        <span className="text-xs font-semibold text-purple-700">Choose / Take Proof Photo</span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={handleAdvanceProofFile}
-                        />
-                      </label>
-                    )}
+                      ) : (
+                        <label key={slotIdx} className="h-16 cursor-pointer flex flex-col items-center justify-center gap-1 border-2 border-dashed border-purple-200 hover:border-purple-400 bg-white hover:bg-purple-50/50 px-2 rounded-xl transition-all text-center">
+                          <ImagePlus className="w-4 h-4 text-purple-600" />
+                          <span className="text-[11px] font-semibold text-purple-700">Photo {slotIdx + 1}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => handleAdvanceProofFile(slotIdx, e)}
+                          />
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
