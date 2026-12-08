@@ -157,6 +157,44 @@ const getOrderWithItems = async (id) => {
   return order;
 };
 
+// Helper: strip all price fields from a single item
+const stripItemPrices = (item) => {
+  if (!item) return item;
+  const itemCopy = { ...item };
+  if (itemCopy.details) {
+    const d = { ...itemCopy.details };
+    delete d.price;
+    delete d.stitchingPrice;
+    delete d.sourcePrice;
+    delete d.liningPrice;
+    delete d.aryaWorkPrice;
+    itemCopy.details = d;
+  }
+  if (Array.isArray(itemCopy.subItems)) {
+    itemCopy.subItems = itemCopy.subItems.map(sub => {
+      const subCopy = { ...sub };
+      delete subCopy.price;
+      delete subCopy.sourcePrice;
+      delete subCopy.liningPrice;
+      delete subCopy.aryaWorkPrice;
+      return subCopy;
+    });
+  }
+  return itemCopy;
+};
+
+// Helper: strip phone and all item prices from an order
+const stripOrderPricesForStaff = (order) => {
+  if (!order) return order;
+  if (order.customer) {
+    delete order.customer.phone;
+  }
+  if (Array.isArray(order.items)) {
+    order.items = order.items.map(stripItemPrices);
+  }
+  return order;
+};
+
 // Helper: check if user can access / modify an order
 const canAccessOrEditOrder = async (req, orderId) => {
   if (req.user.role === 'admin') return true;
@@ -252,34 +290,7 @@ router.get('/:id', protect, async (req, res, next) => {
 
     // Hide customer phone number and price details for staff
     if (isStaff) {
-      if (order.customer) {
-        delete order.customer.phone;
-      }
-      if (Array.isArray(order.items)) {
-        order.items = order.items.map(item => {
-          const itemCopy = { ...item };
-          if (itemCopy.details) {
-            const d = { ...itemCopy.details };
-            delete d.price;
-            delete d.stitchingPrice;
-            delete d.sourcePrice;
-            delete d.liningPrice;
-            delete d.aryaWorkPrice;
-            itemCopy.details = d;
-          }
-          if (Array.isArray(itemCopy.subItems)) {
-            itemCopy.subItems = itemCopy.subItems.map(sub => {
-              const subCopy = { ...sub };
-              delete subCopy.price;
-              delete subCopy.sourcePrice;
-              delete subCopy.liningPrice;
-              delete subCopy.aryaWorkPrice;
-              return subCopy;
-            });
-          }
-          return itemCopy;
-        });
-      }
+      stripOrderPricesForStaff(order);
     }
 
     res.json(order);
@@ -392,6 +403,7 @@ router.patch('/:id/submit', protect, requirePermission('orders'), async (req, re
   try {
     await db.execute(`UPDATE TailoringOrder SET status=?, updatedAt=NOW() WHERE id=?`, ['Submitted', req.params.id]);
     const order = await getOrderWithItems(req.params.id);
+    if (req.user.role !== 'admin') stripOrderPricesForStaff(order);
     res.json(order);
   } catch (err) { next(err); }
 });
@@ -452,7 +464,7 @@ router.post('/:id/items', protect, requirePermission('orders'), async (req, res,
     const item = rows[0];
     item.details = typeof item.details === 'string' ? JSON.parse(item.details) : item.details || {};
     item.subItems = typeof item.subItems === 'string' ? JSON.parse(item.subItems) : item.subItems || [];
-    res.status(201).json(item);
+    res.status(201).json(req.user.role !== 'admin' ? stripItemPrices(item) : item);
   } catch (err) { next(err); }
 });
 
@@ -516,7 +528,7 @@ router.put('/:id/items/:itemId', protect, async (req, res, next) => {
     const updated = newRows[0];
     updated.details = typeof updated.details === 'string' ? JSON.parse(updated.details) : updated.details || {};
     updated.subItems = typeof updated.subItems === 'string' ? JSON.parse(updated.subItems) : updated.subItems || [];
-    res.json(updated);
+    res.json(req.user.role !== 'admin' ? stripItemPrices(updated) : updated);
   } catch (err) { next(err); }
 });
 
@@ -609,7 +621,8 @@ router.post('/:id/items/:itemId/canvas', protect, upload.single('canvas'), async
     };
 
     await db.execute(`UPDATE TailoringOrderItem SET subItems=?, updatedAt=NOW() WHERE id=?`, [JSON.stringify(subs), req.params.itemId]);
-    res.json({ imageUrl, subItems: subs });
+    const safeSubs = req.user.role !== 'admin' ? stripItemPrices({ subItems: subs }).subItems : subs;
+    res.json({ imageUrl, subItems: safeSubs });
   } catch (err) { next(err); }
 });
 

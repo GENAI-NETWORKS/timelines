@@ -31,8 +31,10 @@ router.get('/', protect, async (req, res, next) => {
   try {
     await ensureTable();
     const [rows] = await db.query('SELECT * FROM OrderItemPreset ORDER BY sortOrder ASC, createdAt ASC');
+    const isStaff = req.user.role !== 'admin';
     const presets = rows.map(r => ({
       ...r,
+      ...(isStaff ? { defaultPrice: 0 } : {}),
       config: typeof r.config === 'string' ? JSON.parse(r.config) : (r.config || {}),
     }));
     res.json(presets);

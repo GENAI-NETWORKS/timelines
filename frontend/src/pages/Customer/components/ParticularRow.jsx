@@ -30,7 +30,7 @@ export function getItemMeta(itemType) {
 }
 
 // ─── Single sub-item detail panel ────────────────────────────────────────
-function SubItemPanel({ sub, itemNumber, meta, orderId, itemId, onChange, onImageUpload, canCopy, onCopyFrom, isEditing }) {
+function SubItemPanel({ sub, itemNumber, meta, orderId, itemId, onChange, onImageUpload, canCopy, onCopyFrom, isEditing, hidePrices = false }) {
   const [canvasOpen, setCanvasOpen] = useState({ front: false, back: false, sleeve: false });
   const [canvasSaving, setCanvasSaving] = useState({});
 
@@ -100,10 +100,12 @@ function SubItemPanel({ sub, itemNumber, meta, orderId, itemId, onChange, onImag
       <div className="p-3 space-y-3">
         {/* Row 1: Price + Meter + Source */}
         <div className="flex flex-wrap gap-3">
-          <div className="flex-1 min-w-[100px]">
-            <label className="label text-xs">Price (₹)</label>
-            <input className="input text-sm py-1.5" type="number" min="0" placeholder="0" value={sub.price || ''} onChange={e => update('price', e.target.value)} />
-          </div>
+          {!hidePrices && (
+            <div className="flex-1 min-w-[100px]">
+              <label className="label text-xs">Price (₹)</label>
+              <input className="input text-sm py-1.5" type="number" min="0" placeholder="0" value={sub.price || ''} onChange={e => update('price', e.target.value)} />
+            </div>
+          )}
           {meta.hasMeter && (
             <div className="flex-1 min-w-[100px]">
               <label className="label text-xs">Meter</label>
@@ -119,7 +121,7 @@ function SubItemPanel({ sub, itemNumber, meta, orderId, itemId, onChange, onImag
                   <option value="CUSTOMER">Customer purchased(outside)</option>
                 </select>
               </div>
-              {sub.source !== 'CUSTOMER' && (
+              {!hidePrices && sub.source !== 'CUSTOMER' && (
                 <div className="flex-1 min-w-[100px]">
                   <label className="label text-xs">Source Price (₹)</label>
                   <input className="input text-sm py-1.5" type="number" min="0" placeholder="0" value={sub.sourcePrice || ''} onChange={e => update('sourcePrice', e.target.value)} />
@@ -169,6 +171,9 @@ function SubItemPanel({ sub, itemNumber, meta, orderId, itemId, onChange, onImag
                 { key: 'CHEST', label: 'CHEST' },
                 { key: 'FRONT_NECK', label: 'FRONT NECK' },
                 { key: 'FRONT_LEN', label: 'FRONT LEN' },
+                { key: 'SEAT', label: 'SEAT' },
+                { key: 'OPEN', label: 'OPEN' },
+                { key: 'UPPER_CHEST', label: 'UPPER CHEST' },
               ].map(m => (
                 <div key={m.key} className="flex flex-col">
                   <label className="text-[10px] text-gray-600 mb-0.5 uppercase">{m.label}</label>
@@ -292,6 +297,7 @@ export default function ParticularRow({
   onUpdate,       // (updatedItem) => void  — local state update
   onDelete,       // () => void
   onSaveToServer, // (updatedItem) => Promise  — sends PUT to backend
+  hidePrices = false,
 }) {
   const [expanded, setExpanded] = useState(true);
   const [editingQty, setEditingQty] = useState(false);
@@ -417,7 +423,7 @@ export default function ParticularRow({
                   onChange={e => onUpdate({ ...item, details: { ...item.details, liningMeter: e.target.value } })}
                 />
               </div>
-              {item.details?.liningSource !== 'CUSTOMER' && (
+              {!hidePrices && item.details?.liningSource !== 'CUSTOMER' && (
                 <div>
                   <label className="label text-xs">Lining Price (₹)</label>
                   <input
@@ -466,6 +472,7 @@ export default function ParticularRow({
               canCopy={i > 0}
               onCopyFrom={() => handleCopyFromFirst(i)}
               isEditing={isEditing}
+              hidePrices={hidePrices}
             />
           ))}
         </div>

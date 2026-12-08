@@ -349,7 +349,7 @@ export default function CustomerOrderPage() {
           customName: customData.customName,
           customConfig: customData.customConfig,
         };
-        if (customData.defaultPrice) {
+        if (!isStaff && customData.defaultPrice) {
           payload.subItems = [{
             number: 1,
             price: String(customData.defaultPrice),
@@ -621,6 +621,8 @@ export default function CustomerOrderPage() {
             {/* Quick-entry spreadsheet table */}
             <QuickEntryTable
               orderId={order.id}
+              order={order}
+              customer={order?.customer}
               items={items}
               hidePrices={isStaff}
               onAdd={handleAddItem}

@@ -5,11 +5,12 @@
  * Supports multiple sub-items (quantity > 1) with per-item theming.
  */
 import React, { useState, useEffect, useRef } from 'react';
-import { Trash2, Plus, ChevronDown, ChevronUp, FileText, Image as ImageIcon, Ruler, Scissors, Copy, Layers, Text, Palette, Bookmark, Sparkles, SlidersHorizontal, Camera } from 'lucide-react';
+import { Trash2, Plus, ChevronDown, ChevronUp, FileText, Image as ImageIcon, Ruler, Scissors, Copy, Layers, Text, Palette, Bookmark, Sparkles, SlidersHorizontal, Camera, Printer } from 'lucide-react';
 import ParticularRow, { getItemMeta, ITEM_TYPES } from './ParticularRow';
 import ImageUploadSlot from './ImageUploadSlot';
 import PresetManagerModal from './PresetManagerModal';
 import CameraCapture from './CameraCapture';
+import ItemPrintModal from './ItemPrintModal';
 import { getOrderItemPresets } from '../../../api/orderItemPresets';
 import toast from 'react-hot-toast';
 const THEMES = [
@@ -87,6 +88,7 @@ function makeBlankSub(base = {}) {
     measurement_BACK_L: '', measurement_HIP: '', measurement_PAKKA: '',
     measurement_SHOULDER: '', measurement_BACKNECK: '', measurement_CHEST: '',
     measurement_FRONT_NECK: '', measurement_FRONT_LEN: '',
+    measurement_SEAT: '', measurement_OPEN: '', measurement_UPPER_CHEST: '',
     // design
     frontDesignNotes: '', backDesignNotes: '', sleeveDesignNotes: '',
     frontCanvasJSON: null, backCanvasJSON: null, sleeveCanvasJSON: null,
@@ -102,7 +104,7 @@ function makeBlankSub(base = {}) {
 }
 
 // ── Single item card ──────────────────────────────────────────────────────────
-const ItemCard = React.memo(function ItemCard({ item, rowIndex, theme, onUpdate, onDelete, onOpenDesignModal, onImageUpload, orderId, measOrder, setMeasOrder, hidePrices = false, onOpenSavePreset }) {
+const ItemCard = React.memo(function ItemCard({ item, rowIndex, theme, onUpdate, onDelete, onPrintItem, onOpenDesignModal, onImageUpload, orderId, measOrder, setMeasOrder, hidePrices = false, onOpenSavePreset }) {
   let meta = getItemMeta(item.itemType);
   if (item.customConfig) {
     meta = { ...meta, ...item.customConfig };
@@ -265,6 +267,14 @@ const ItemCard = React.memo(function ItemCard({ item, rowIndex, theme, onUpdate,
 
         <button onClick={() => setExpanded(e => !e)} className={`ml-auto p-1 rounded-lg ${theme.text} hover:bg-white/60 transition-colors`}>
           {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+        </button>
+        <button
+          type="button"
+          onClick={() => onPrintItem?.(item, rowIndex)}
+          className="p-1 rounded-lg text-gray-500 hover:text-brand-600 hover:bg-white/80 transition-colors"
+          title="Thermal Print (80mm) this item"
+        >
+          <Printer className="w-4 h-4" />
         </button>
         <button onClick={() => onDelete(item.id)} className="p-1 rounded-lg text-rose-400 hover:bg-rose-50 transition-colors" title="Remove">
           <Trash2 className="w-4 h-4" />
@@ -693,6 +703,7 @@ const DEFAULT_MEAS = [
   { key: 'BACK_L', label: 'Back L' }, { key: 'HIP', label: 'HIP' }, { key: 'PAKKA', label: 'Pakka' },
   { key: 'SHOULDER', label: 'Shoulder' }, { key: 'BACKNECK', label: 'Back Neck' }, { key: 'CHEST', label: 'Chest' },
   { key: 'FRONT_NECK', label: 'Front Neck' }, { key: 'FRONT_LEN', label: 'Front Len' },
+  { key: 'SEAT', label: 'Seat' }, { key: 'OPEN', label: 'Open' }, { key: 'UPPER_CHEST', label: 'Upper Chest' },
 ];
 
 function useMeasurementOrder() {
@@ -719,11 +730,12 @@ function useMeasurementOrder() {
 }
 
 // ── Main QuickEntryTable ────────────────────────────────────────────────────
-export default function QuickEntryTable({ orderId, items = [], onAdd, onUpdate, onDelete, onOpenDesignModal, onImageUpload, adding, hidePrices = false }) {
+export default function QuickEntryTable({ orderId, order, customer, items = [], onAdd, onUpdate, onDelete, onOpenDesignModal, onImageUpload, adding, hidePrices = false }) {
   const [measOrder, setMeasOrder] = useMeasurementOrder();
   const [customPresets, setCustomPresets] = useState([]);
   const [showPresetModal, setShowPresetModal] = useState(false);
   const [savePresetData, setSavePresetData] = useState(null);
+  const [printTarget, setPrintTarget] = useState(null);
 
   useEffect(() => {
     getOrderItemPresets()
@@ -832,7 +844,7 @@ export default function QuickEntryTable({ orderId, items = [], onAdd, onUpdate, 
             >
               <Sparkles className="w-3.5 h-3.5 text-purple-600" />
               <span>{preset.name}</span>
-              {Number(preset.defaultPrice) > 0 && (
+              {!hidePrices && Number(preset.defaultPrice) > 0 && (
                 <span className="text-[10px] font-mono text-emerald-700 bg-white px-1.5 py-0.2 rounded border border-emerald-200">
                   ₹{preset.defaultPrice}
                 </span>
@@ -858,6 +870,7 @@ export default function QuickEntryTable({ orderId, items = [], onAdd, onUpdate, 
             theme={theme}
             onUpdate={onUpdate}
             onDelete={onDelete}
+            onPrintItem={(targetItem) => setPrintTarget({ item: targetItem, rowIndex: idx })}
             onOpenDesignModal={onOpenDesignModal}
             onImageUpload={onImageUpload}
             orderId={orderId}
@@ -868,7 +881,7 @@ export default function QuickEntryTable({ orderId, items = [], onAdd, onUpdate, 
               setSavePresetData({
                 name: targetItem.customName || '',
                 config: targetMeta,
-                price: targetItem.subItems?.[0]?.price || '',
+                price: hidePrices ? '' : (targetItem.subItems?.[0]?.price || ''),
               });
               setShowPresetModal(true);
             }}
@@ -876,10 +889,23 @@ export default function QuickEntryTable({ orderId, items = [], onAdd, onUpdate, 
         );
       })}
 
+      {/* Item Printout Modal (Thermal / A5 / A4) */}
+      {printTarget && (
+        <ItemPrintModal
+          item={printTarget.item}
+          rowIndex={printTarget.rowIndex}
+          order={order}
+          customer={customer}
+          measOrder={measOrder}
+          onClose={() => setPrintTarget(null)}
+        />
+      )}
+
       {/* Presets Manager & Save Modal */}
       {showPresetModal && (
         <PresetManagerModal
           isOpen={showPresetModal}
+          hidePrices={hidePrices}
           onClose={() => {
             setShowPresetModal(false);
             setSavePresetData(null);

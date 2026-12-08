@@ -35,6 +35,9 @@ const MEAS_FIELDS = [
   { key: 'CHEST',      label: 'CHEST' },
   { key: 'FRONT_NECK', label: 'Front Neck' },
   { key: 'FRONT_LEN',  label: 'Front Len' },
+  { key: 'SEAT',       label: 'Seat' },
+  { key: 'OPEN',       label: 'Open' },
+  { key: 'UPPER_CHEST', label: 'Upper Chest' },
 ];
 
 function MeasurementGrid({ sub }) {

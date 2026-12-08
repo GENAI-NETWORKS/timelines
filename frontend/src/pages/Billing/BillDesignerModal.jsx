@@ -6,9 +6,7 @@ import {
   Loader, CheckCircle2, Wallet, ImagePlus, Eye, Camera
 } from 'lucide-react';
 import Modal from '../../components/UI/Modal';
-import QrCodeView from './QrCodeView';
-import { createQrSvgString } from './qrCodeGenerator';
-import { numberToWordsIndian, generateBillNumber, formatINR, encodeBillToPayload, getPublicBaseUrl, parseScannedCode } from './billUtils';
+import { numberToWordsIndian, generateBillNumber, formatINR, parseScannedCode } from './billUtils';
 import { saveBillingRecord, updateBillingRecord } from '../../api/billingRecords';
 import { getProductByBarcode } from '../../api/billingProducts';
 import { searchCustomers } from '../../api/customers';
@@ -375,7 +373,6 @@ export default function BillDesignerModal({
   const [showCustomerDetails, setShowCustomerDetails] = useState(true);
   const [showTaxBreakup, setShowTaxBreakup] = useState(true);
   const [showWords, setShowWords] = useState(true);
-  const [showQrCode, setShowQrCode] = useState(true);
 
   // Discount (flat ₹ or %)
   const [discountVal, setDiscountVal] = useState(() => Number(editRecord?.discountAmount) || 0);
@@ -800,12 +797,6 @@ export default function BillDesignerModal({
     }
   }, [billDate]);
 
-  // Generate public view URL so scanning QR code immediately opens the verified bill receipt
-  const billQrUrl = useMemo(() => {
-    const base = getPublicBaseUrl();
-    return `${base}/bill/view/${encodeURIComponent(billNo)}`;
-  }, [billNo]);
-
   // Save current bill to history
   const saveToHistory = () => {
     const billRecord = {
@@ -961,10 +952,6 @@ export default function BillDesignerModal({
     const isA5 = paperSize === 'a5';
     const isA4 = paperSize === 'a4';
 
-    // Increased QR size for bold, instant smartphone/hardware scanning
-    const qrSize = isA4 ? 280 : isA5 ? 250 : 230;
-    const qrSvgHtml = showQrCode ? createQrSvgString(billQrUrl, { size: qrSize, margin: 2, ecLevel: 'M' }) : '';
-
     const html = `
       <!DOCTYPE html>
       <html>
@@ -981,7 +968,7 @@ export default function BillDesignerModal({
               margin: 0;
               padding: 0;
               color: #000000 !important;
-              font-weight: 700 !important; /* Bold of ALL text in the bill */
+              font-weight: 400 !important;
               -webkit-print-color-adjust: exact !important;
               print-color-adjust: exact !important;
             }
@@ -994,7 +981,7 @@ export default function BillDesignerModal({
               font-family: ${isThermal ? `'Courier New', Courier, monospace` : `'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`};
               color: #000000 !important;
               font-size: ${isA4 ? '16px' : isA5 ? '15px' : '14px'};
-              font-weight: 700 !important;
+              font-weight: 400 !important;
               line-height: ${isThermal ? '1.3' : '1.45'};
               width: 100%;
             }
@@ -1007,8 +994,8 @@ export default function BillDesignerModal({
             .text-center { text-align: center; }
             .text-right { text-align: right; }
             .text-left { text-align: left; }
-            .bold { font-weight: 800 !important; }
-            .extra-bold { font-weight: 900 !important; }
+            .bold { font-weight: 400 !important; }
+            .extra-bold { font-weight: 400 !important; }
             .uppercase { text-transform: uppercase; }
 
             .store-header {
@@ -1020,19 +1007,19 @@ export default function BillDesignerModal({
             }
             .store-name {
               font-size: ${isA4 ? '26px' : isA5 ? '22px' : '20px'};
-              font-weight: 900 !important;
+              font-weight: 400 !important;
               letter-spacing: 0.5px;
               color: #000000 !important;
             }
             .store-sub {
               font-size: ${isA4 ? '15px' : isA5 ? '13.5px' : '12.5px'};
-              font-weight: 800 !important;
+              font-weight: 400 !important;
               color: #000000 !important;
               margin-top: 1px;
             }
             .store-contact {
               font-size: ${isA4 ? '15px' : isA5 ? '13.5px' : '12.5px'};
-              font-weight: 800 !important;
+              font-weight: 400 !important;
               color: #000000 !important;
               margin-top: 1px;
             }
@@ -1045,7 +1032,7 @@ export default function BillDesignerModal({
 
             .bill-title {
               text-align: center;
-              font-weight: 900 !important;
+              font-weight: 400 !important;
               font-size: ${isA4 ? '18px' : isA5 ? '16px' : '15px'};
               letter-spacing: 1.5px;
               margin: 3px 0;
@@ -1054,7 +1041,7 @@ export default function BillDesignerModal({
 
             .meta-grid {
               font-size: ${isA4 ? '15px' : isA5 ? '14px' : '13px'};
-              font-weight: 700 !important;
+              font-weight: 400 !important;
               margin: ${isA4 ? '6px 0' : '4px 0'};
               color: #000000 !important;
             }
@@ -1062,11 +1049,11 @@ export default function BillDesignerModal({
               display: flex;
               justify-content: space-between;
               margin-bottom: 2px;
-              font-weight: 700 !important;
+              font-weight: 400 !important;
               color: #000000 !important;
             }
             .meta-row strong {
-              font-weight: 900 !important;
+              font-weight: 400 !important;
               color: #000000 !important;
             }
 
@@ -1075,20 +1062,20 @@ export default function BillDesignerModal({
               border-collapse: collapse;
               margin: ${isA4 ? '8px 0' : '4px 0'};
               font-size: ${isA4 ? '15px' : isA5 ? '14px' : '13px'};
-              font-weight: 700 !important;
+              font-weight: 400 !important;
               color: #000000 !important;
             }
             table.items-table th {
               border-top: 2px dashed #000000 !important;
               border-bottom: 2px dashed #000000 !important;
               padding: ${isA4 ? '6px 4px' : isA5 ? '5px 3px' : '4px 2px'};
-              font-weight: 900 !important;
+              font-weight: 400 !important;
               color: #000000 !important;
             }
             table.items-table td {
               padding: ${isA4 ? '6px 4px' : isA5 ? '5px 3px' : '3px 2px'};
               vertical-align: top;
-              font-weight: 700 !important;
+              font-weight: 400 !important;
               color: #000000 !important;
               border-bottom: 1px dashed ${isThermal ? '#000000' : '#cccccc'};
             }
@@ -1098,14 +1085,14 @@ export default function BillDesignerModal({
               justify-content: space-between;
               font-size: ${isA4 ? '15px' : isA5 ? '14px' : '13px'};
               margin-bottom: 2px;
-              font-weight: 800 !important;
+              font-weight: 400 !important;
               color: #000000 !important;
             }
             .grand-total-row {
               display: flex;
               justify-content: space-between;
               font-size: ${isA4 ? '22px' : isA5 ? '20px' : '18px'};
-              font-weight: 900 !important;
+              font-weight: 400 !important;
               padding: ${isA4 ? '6px 0' : '4px 0'};
               border-top: 2px dashed #000000 !important;
               border-bottom: 2px dashed #000000 !important;
@@ -1117,7 +1104,7 @@ export default function BillDesignerModal({
               display: flex;
               justify-content: space-between;
               font-size: ${isA4 ? '15px' : isA5 ? '14px' : '13px'};
-              font-weight: 800 !important;
+              font-weight: 400 !important;
               color: #000000 !important;
               margin-bottom: 2px;
             }
@@ -1125,7 +1112,7 @@ export default function BillDesignerModal({
               display: flex;
               justify-content: space-between;
               font-size: ${isA4 ? '20px' : isA5 ? '18px' : '17px'};
-              font-weight: 900 !important;
+              font-weight: 400 !important;
               padding: ${isA4 ? '6px 0' : '4px 0'};
               border-top: 2px dashed #000000 !important;
               border-bottom: 2px dashed #000000 !important;
@@ -1135,7 +1122,7 @@ export default function BillDesignerModal({
 
             .words-block {
               font-size: ${isA4 ? '14px' : isA5 ? '13px' : '12px'};
-              font-weight: 800 !important;
+              font-weight: 400 !important;
               font-style: normal;
               margin: ${isA4 ? '6px 0' : '4px 0'};
               text-align: center;
@@ -1144,23 +1131,11 @@ export default function BillDesignerModal({
               color: #000000 !important;
             }
 
-            .qrcode-section {
-              text-align: center;
-              margin: ${isA4 ? '12px 0 4px' : '8px 0 2px'};
-              padding: 0;
-            }
-            .qrcode-section svg {
-              display: inline-block;
-              width: ${isA4 ? '260px' : isA5 ? '240px' : '220px'};
-              max-width: ${isA4 ? '260px' : isA5 ? '240px' : '220px'};
-              height: auto;
-            }
-
             .footer-notes {
               text-align: center;
               font-size: ${isA4 ? '14px' : isA5 ? '13px' : '12px'};
               color: #000000 !important;
-              font-weight: 700 !important;
+              font-weight: 400 !important;
               margin-top: ${isA4 ? '8px' : '4px'};
               margin-bottom: 0 !important;
               padding-bottom: 0 !important;
@@ -1172,7 +1147,7 @@ export default function BillDesignerModal({
               display: flex;
               justify-content: space-between;
               font-size: 14px;
-              font-weight: 800;
+              font-weight: 400 !important;
               color: #000000 !important;
             }
 
@@ -1318,22 +1293,10 @@ export default function BillDesignerModal({
               </div>
             ` : ''}
 
-            ${showQrCode && qrSvgHtml ? `
-              <div class="qrcode-section">
-                ${qrSvgHtml}
-                <div style="font-family: monospace; font-size: ${isA4 ? '15px' : '13px'}; font-weight: 900; margin-top: 2px; color: #000;">
-                  ${billNo}
-                </div>
-                <div style="font-size: ${isA4 ? '12px' : '11px'}; font-weight: 800; color: #000; margin-top: 1px;">
-                  Scan QR to view digital bill
-                </div>
-              </div>
-            ` : ''}
-
             <hr class="divider" />
             <div class="footer-notes">
-              <p style="font-weight: 800; color: #000;">${footerNotes}</p>
-              ${termsText ? `<p style="font-size: ${isA4 ? '12px' : '11px'}; font-weight: 700; margin-top: 2px; color: #000;">${termsText}</p>` : ''}
+              <p style="font-weight: 400; color: #000;">${footerNotes}</p>
+              ${termsText ? `<p style="font-size: ${isA4 ? '12px' : '11px'}; font-weight: 400; margin-top: 2px; color: #000;">${termsText}</p>` : ''}
             </div>
 
             ${!isThermal ? `
@@ -1609,15 +1572,6 @@ export default function BillDesignerModal({
                     className="rounded text-brand-600"
                   />
                   <span>Show Amount in Words</span>
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showQrCode}
-                    onChange={(e) => setShowQrCode(e.target.checked)}
-                    className="rounded text-brand-600"
-                  />
-                  <span>Show QR Code at Bottom (Scannable to View Bill)</span>
                 </label>
               </div>
             </div>
@@ -2325,7 +2279,7 @@ export default function BillDesignerModal({
             {/* Simulated Receipt Paper Box */}
             <div className="bg-amber-50/40 p-4 border border-amber-200/60 rounded-xl shadow-inner max-h-[620px] overflow-y-auto">
               <div
-                className={`bg-white border border-gray-300 shadow-md mx-auto p-4 transition-all ${
+                className={`bg-white border border-gray-300 shadow-md mx-auto p-4 transition-all font-normal [&_strong]:font-normal [&_th]:font-normal ${
                   paperSize === 'thermal'
                     ? 'max-w-[360px] font-mono text-[13px] leading-snug text-gray-900'
                     : paperSize === 'a5'
@@ -2339,20 +2293,20 @@ export default function BillDesignerModal({
                 {/* Store Header */}
                 {showStoreHeader && (
                   <div className="text-center space-y-1 pb-2">
-                    <div className="font-extrabold text-base md:text-lg tracking-wide text-gray-900 uppercase">
+                    <div className="font-normal text-base md:text-lg tracking-wide text-gray-900 uppercase">
                       {storeInfo.name}
                     </div>
                     {storeInfo.tagline && <div className="text-xs text-gray-600">{storeInfo.tagline}</div>}
                     {storeInfo.address && <div className="text-xs text-gray-600">{storeInfo.address}</div>}
                     {storeInfo.phone && <div className="text-xs text-gray-600">Ph: {storeInfo.phone}</div>}
                     {storeInfo.gstin && (
-                      <div className="text-xs font-bold text-gray-800">GSTIN: {storeInfo.gstin}</div>
+                      <div className="text-xs font-normal text-gray-800">GSTIN: {storeInfo.gstin}</div>
                     )}
                   </div>
                 )}
 
                 <div className="border-t border-dashed border-gray-400 my-2" />
-                <div className="text-center font-extrabold text-sm uppercase tracking-wider">
+                <div className="text-center font-normal text-sm uppercase tracking-wider">
                   {billTitle || 'RETAIL CASH MEMO / BILL'}
                 </div>
                 <div className="border-t border-dashed border-gray-400 my-2" />
@@ -2404,7 +2358,7 @@ export default function BillDesignerModal({
                       items.map((it, idx) => (
                         <tr key={it.id} className="py-1">
                           <td className="text-left align-top">{idx + 1}</td>
-                          <td className="text-left align-top font-semibold">
+                          <td className="text-left align-top font-normal">
                             <div>{it.name}</div>
                             {it.note && (
                               <div className="text-[11px] text-gray-500 font-normal">{it.note}</div>
@@ -2415,7 +2369,7 @@ export default function BillDesignerModal({
                           </td>
                           <td className="text-center align-top">{it.quantity}</td>
                           <td className="text-right align-top">{formatINR(it.price)}</td>
-                          <td className="text-right align-top font-bold">
+                          <td className="text-right align-top font-normal">
                             {formatINR(it.quantity * it.price)}
                           </td>
                         </tr>
@@ -2438,7 +2392,7 @@ export default function BillDesignerModal({
                   </div>
 
                   {discountAmount > 0 && (
-                    <div className="flex justify-between text-emerald-700 font-medium">
+                    <div className="flex justify-between text-emerald-700 font-normal">
                       <span>Discount:</span>
                       <span>- ₹ {formatINR(discountAmount)}</span>
                     </div>
@@ -2465,18 +2419,18 @@ export default function BillDesignerModal({
                   )}
                 </div>
 
-                <div className="flex justify-between text-xs font-bold text-gray-800 pt-1">
+                <div className="flex justify-between text-xs font-normal text-gray-800 pt-1">
                   <span>TOTAL AMOUNT:</span>
                   <span>₹ {formatINR(grandTotal)}</span>
                 </div>
 
                 {advanceAmountNum > 0 && (
                   <>
-                    <div className="flex justify-between text-xs font-semibold text-emerald-700">
+                    <div className="flex justify-between text-xs font-normal text-emerald-700">
                       <span>ADVANCE PAID (-):</span>
                       <span>- ₹ {formatINR(advanceAmountNum)}</span>
                     </div>
-                    <div className="border-t-2 border-b-2 border-dashed border-gray-900 my-2 py-1.5 flex justify-between text-base font-black text-blue-900 bg-blue-50/50 px-2 rounded">
+                    <div className="border-t-2 border-b-2 border-dashed border-gray-900 my-2 py-1.5 flex justify-between text-base font-normal text-blue-900 bg-blue-50/50 px-2 rounded">
                       <span>BALANCE DUE / PAYABLE:</span>
                       <span>₹ {formatINR(balanceAmount)}</span>
                     </div>
@@ -2484,7 +2438,7 @@ export default function BillDesignerModal({
                 )}
 
                 {advanceAmountNum === 0 && (
-                  <div className="border-t-2 border-b-2 border-dashed border-gray-900 my-2 py-1.5 flex justify-between text-base font-black text-gray-900">
+                  <div className="border-t-2 border-b-2 border-dashed border-gray-900 my-2 py-1.5 flex justify-between text-base font-normal text-gray-900">
                     <span>NET PAYABLE:</span>
                     <span>₹ {formatINR(grandTotal)}</span>
                   </div>
@@ -2494,17 +2448,6 @@ export default function BillDesignerModal({
                 {showWords && wordsTotal && (
                   <div className="text-xs italic text-center py-1.5 bg-gray-50 rounded my-1 text-gray-700">
                     {wordsTotal}
-                  </div>
-                )}
-
-                {/* QR Code preview */}
-                {showQrCode && (
-                  <div className="text-center pt-3 flex flex-col items-center">
-                    <div className="p-4 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col items-center">
-                      <QrCodeView value={billQrUrl} size={paperSize === 'thermal' ? 220 : paperSize === 'a5' ? 240 : 260} margin={2} />
-                      <div className="font-mono text-sm font-black text-gray-900 tracking-wider mt-2.5">{billNo}</div>
-                      <div className="text-xs font-bold text-brand-700 mt-1">Scan QR Code to view digital bill</div>
-                    </div>
                   </div>
                 )}
 

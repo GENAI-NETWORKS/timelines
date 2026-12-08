@@ -16,6 +16,7 @@ export default function PresetManagerModal({
   onClose,
   initialSaveData = null, // If opening to save a specific custom item { name, config, price }
   onPresetsChanged,
+  hidePrices = false,
 }) {
   const [presets, setPresets] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -227,18 +228,20 @@ export default function PresetManagerModal({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">
-                  Default Stitching Price (₹) <span className="text-gray-400 font-normal">(Optional)</span>
-                </label>
-                <input
-                  type="number"
-                  className="input text-sm w-full font-mono"
-                  placeholder="e.g. 500"
-                  value={formPrice}
-                  onChange={(e) => setFormPrice(e.target.value)}
-                />
-              </div>
+              {!hidePrices && (
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">
+                    Default Stitching Price (₹) <span className="text-gray-400 font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    type="number"
+                    className="input text-sm w-full font-mono"
+                    placeholder="e.g. 500"
+                    value={formPrice}
+                    onChange={(e) => setFormPrice(e.target.value)}
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-2">
@@ -359,7 +362,7 @@ export default function PresetManagerModal({
                             <span className="font-bold text-gray-900 text-sm truncate">
                               {preset.name}
                             </span>
-                            {Number(preset.defaultPrice) > 0 && (
+                            {!hidePrices && Number(preset.defaultPrice) > 0 && (
                               <span className="text-[11px] font-mono font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                                 ₹{preset.defaultPrice}
                               </span>
