@@ -5,8 +5,8 @@ import toast from 'react-hot-toast';
 import DesignLibraryPicker from './DesignLibraryPicker';
 import CameraCapture from './CameraCapture';
 
-const COLORS = ['#be4bf4', '#f43f5e', '#60a5fa', '#34d399', '#fbbf24', '#fb923c', '#ffffff', '#94a3b8', '#1e1e2e'];
-const SIZES = [1, 2, 4, 7, 12];
+const COLORS = ['#000000', '#be4bf4', '#f43f5e', '#2563eb', '#059669', '#d97706', '#ea580c', '#64748b', '#1e1e2e'];
+const SIZES = [2, 4, 6, 10, 16];
 
 const BACKEND = (import.meta.env.VITE_API_URL || '').replace(/\/api$/, '');
 
@@ -46,9 +46,10 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
   const startPt = useRef(null);
   const activeObj = useRef(null);
 
+  const isMobileCanvas = width < 640;
   const [tool, setTool] = useState('pen');
-  const [color, setColor] = useState('#be4bf4');
-  const [size, setSize] = useState(2);
+  const [color, setColor] = useState('#000000');
+  const [size, setSize] = useState(() => (width < 640 ? 4 : 3));
   const [ready, setReady] = useState(false);
   const [hasContent, setHasContent] = useState(false);
   
@@ -92,7 +93,7 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
   useEffect(() => {
     if (!canvasRef.current) return;
     const cvs = new fabric.Canvas(canvasRef.current, { width, height, selection: false });
-    cvs.backgroundColor = '#0f0a1a';
+    cvs.backgroundColor = '#ffffff';
     cvs.renderAll();
     cvs.freeDrawingBrush = new fabric.PencilBrush(cvs);
     cvs.freeDrawingBrush.color = color;
@@ -135,7 +136,7 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
         if (initialJSON) {
           const json = typeof initialJSON === 'string' ? JSON.parse(initialJSON) : initialJSON;
           await cvs.loadFromJSON(json);
-          cvs.backgroundColor = '#0f0a1a'; // Ensure background remains dark after load
+          cvs.backgroundColor = '#ffffff'; // Always ensure white background
           setHasContent(true);
         }
       } catch (err) {
@@ -206,7 +207,7 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
     }
     if (tool === 'eraser') {
       cvs.isDrawingMode = true;
-      cvs.freeDrawingBrush.color = '#0f0a1a';
+      cvs.freeDrawingBrush.color = '#ffffff';
       cvs.freeDrawingBrush.width = size * 4;
       return;
     }
@@ -217,9 +218,10 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
           left: p.x, 
           top: p.y, 
           fill: color, 
-          fontSize: 18, 
+          fontSize: isMobileCanvas ? 28 : 22, 
+          fontWeight: 'bold',
           fontFamily: 'Inter, sans-serif',
-          width: 150,
+          width: isMobileCanvas ? 200 : 180,
           splitByGrapheme: true
         });
         cvs.add(t); cvs.setActiveObject(t); t.enterEditing(); t.selectAll(); cvs.renderAll();
@@ -254,7 +256,7 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
         cvs.remove(activeObj.current);
         const dx = p.x - s.x, dy = p.y - s.y;
         const angle = Math.atan2(dy, dx);
-        const headlen = 15;
+        const headlen = isMobileCanvas ? 20 : 16;
         const path = [
           ['M', s.x, s.y],
           ['L', p.x, p.y],
@@ -277,15 +279,55 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
   }, [tool, color, size, ready]);
 
   const undo = () => { const cvs = fabricRef.current; if (!cvs) return; const o = cvs.getObjects(); if (o.length) { cvs.remove(o[o.length - 1]); cvs.renderAll(); } };
-  const clear = () => { const cvs = fabricRef.current; if (!cvs) return; cvs.clear(); cvs.backgroundColor = '#0f0a1a'; cvs.renderAll(); setHasContent(false); };
+  const clear = () => { const cvs = fabricRef.current; if (!cvs) return; cvs.clear(); cvs.backgroundColor = '#ffffff'; cvs.renderAll(); setHasContent(false); };
   const zoom = (d) => { const cvs = fabricRef.current; if (!cvs) return; const z = Math.min(10, Math.max(0.2, cvs.getZoom() * d)); cvs.zoomToPoint({ x: width / 2, y: height / 2 }, z); };
   const reset = () => { const cvs = fabricRef.current; if (!cvs) return; cvs.setZoom(1); cvs.viewportTransform[4] = 0; cvs.viewportTransform[5] = 0; cvs.requestRenderAll(); };
 
   const handleSave = useCallback(() => {
     const cvs = fabricRef.current;
     if (!cvs) return;
-    // Export as highly compressed JPEG to prevent massive 3MB+ strings dragging down performance
-    const png = cvs.toDataURL({ format: 'jpeg', quality: 0.5 });
+
+    // Temporarily reset zoom/pan and enforce white background for clean printout export
+    const prevVpt = [...cvs.viewportTransform];
+    cvs.setViewportTransform([1, 0, 0, 1, 0, 0]);
+    cvs.backgroundColor = '#ffffff';
+    cvs.renderAll();
+
+    // Crop around drawn objects so mobile/small drawings fill the printout container cleanly
+    const objs = cvs.getObjects();
+    let png;
+    if (objs.length > 0) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      objs.forEach(o => {
+        const r = o.getBoundingRect();
+        if (r.left < minX) minX = r.left;
+        if (r.top < minY) minY = r.top;
+        if (r.left + r.width > maxX) maxX = r.left + r.width;
+        if (r.top + r.height > maxY) maxY = r.top + r.height;
+      });
+      const pad = 20;
+      const cropLeft = Math.max(0, minX - pad);
+      const cropTop = Math.max(0, minY - pad);
+      const cropRight = Math.min(cvs.width, maxX + pad);
+      const cropBottom = Math.min(cvs.height, maxY + pad);
+      const cropW = Math.max(120, cropRight - cropLeft);
+      const cropH = Math.max(80, cropBottom - cropTop);
+      png = cvs.toDataURL({
+        format: 'jpeg',
+        quality: 0.75,
+        left: cropLeft,
+        top: cropTop,
+        width: cropW,
+        height: cropH,
+        multiplier: cropW < 400 ? 2 : 1,
+      });
+    } else {
+      png = cvs.toDataURL({ format: 'jpeg', quality: 0.75 });
+    }
+
+    cvs.setViewportTransform(prevVpt);
+    cvs.renderAll();
+
     // Keep the full state for editing
     const json = JSON.stringify(cvs.toJSON(['isLibraryBg', 'id', 'name']));
     onSave?.(png, json);
@@ -317,7 +359,7 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
         <div className="w-px h-5 bg-surface-border mx-0.5" />
         {COLORS.map(c => (
           <button key={c} onClick={() => setColor(c)}
-            className={`w-4 h-4 rounded-full border-2 transition-transform ${color === c ? 'border-white scale-125' : 'border-transparent'}`}
+            className={`w-4 h-4 rounded-full border-2 transition-transform ${color === c ? 'border-brand-600 scale-125 ring-1 ring-gray-400' : 'border-gray-300'}`}
             style={{ backgroundColor: c }} />
         ))}
         <div className="w-px h-5 bg-surface-border mx-0.5" />
@@ -380,7 +422,7 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
 
       {/* Canvas */}
       <div
-        className="relative rounded-lg overflow-hidden border border-surface-border"
+        className="relative rounded-lg overflow-hidden border-2 border-gray-300 bg-white shadow-inner"
         style={{ width, height: height + 2 }}
         onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
         onDrop={(e) => {
