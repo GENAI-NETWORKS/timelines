@@ -272,8 +272,10 @@ function CustomerStep({ onOrderCreated }) {
 export default function CustomerOrderPage() {
   const { id: editId } = useParams();
   const navigate = useNavigate();
-  const { user, isAdmin } = useAuth();
-  const isStaff = !isAdmin;
+  const { user, isAdmin, hasPermission } = useAuth();
+  const canViewPrices = isAdmin || hasPermission('billing');
+  const canViewPhone = canViewPrices || hasPermission('customers');
+  const isStaff = !canViewPrices;
 
   const [order,     setOrder]     = useState(null);   // TailoringOrder from server
   const [items,     setItems]     = useState([]);      // local item array
@@ -586,7 +588,7 @@ export default function CustomerOrderPage() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-3 flex-wrap">
                   <p className="font-semibold text-gray-900">{order.customer?.name}</p>
-                  {!isStaff && order.customer?.phone && (
+                  {canViewPhone && order.customer?.phone && (
                     <a
                       href={`tel:${order.customer.phone}`}
                       className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 hover:bg-emerald-100 transition-colors"

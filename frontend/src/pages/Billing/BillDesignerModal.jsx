@@ -535,7 +535,8 @@ export default function BillDesignerModal({
       return;
     }
     const price = parseFloat(customPrice) || 0;
-    const qty = parseInt(customQty, 10) || 1;
+    const parsedQty = parseFloat(customQty);
+    const qty = !isNaN(parsedQty) && parsedQty > 0 ? parsedQty : 1;
 
     setItems((prev) => [
       ...prev,
@@ -544,7 +545,7 @@ export default function BillDesignerModal({
         productId: null,
         barcode: '',
         name: customName.trim(),
-        quantity: Math.max(1, qty),
+        quantity: qty,
         price: Math.max(0, price),
       },
     ]);
@@ -771,7 +772,7 @@ export default function BillDesignerModal({
   const advanceAmountNum = Math.max(0, Number(advanceAmount) || 0);
   const balanceAmount = Math.max(0, grandTotal - advanceAmountNum);
 
-  const totalQuantity = items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+  const totalQuantity = Number(items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0).toFixed(2));
   const totalItemsCount = items.length;
 
   const changeDue = useMemo(() => {
@@ -1915,7 +1916,8 @@ export default function BillDesignerModal({
                     <div>
                       <input
                         type="number"
-                        min="1"
+                        min="0.01"
+                        step="any"
                         className="input text-xs"
                         placeholder="Qty"
                         value={customQty}
@@ -2026,12 +2028,22 @@ export default function BillDesignerModal({
                               </button>
                               <input
                                 type="number"
-                                min="1"
+                                min="0.01"
+                                step="any"
                                 className="w-12 text-center font-bold text-xs bg-gray-50 border border-gray-200 rounded py-0.5"
                                 value={it.quantity}
                                 onChange={(e) => {
-                                  const val = parseInt(e.target.value, 10);
-                                  handleUpdateItem(it.id, 'quantity', isNaN(val) ? 1 : Math.max(1, val));
+                                  const raw = e.target.value;
+                                  if (raw === '') {
+                                    handleUpdateItem(it.id, 'quantity', '');
+                                    return;
+                                  }
+                                  const val = parseFloat(raw);
+                                  handleUpdateItem(it.id, 'quantity', isNaN(val) ? 1 : Math.max(0, val));
+                                }}
+                                onBlur={(e) => {
+                                  const val = parseFloat(e.target.value);
+                                  if (isNaN(val) || val <= 0) handleUpdateItem(it.id, 'quantity', 1);
                                 }}
                               />
                               <button

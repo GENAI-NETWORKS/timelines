@@ -165,7 +165,9 @@ function OrderNumberCell({ orderNo, orderId, onSave }) {
 // ═════════════════════════════════════════════════════════════════════════════
 export default function CustomerOrderList() {
   const navigate = useNavigate();
-  const { isAdmin } = useAuth();
+  const { isAdmin, hasPermission } = useAuth();
+  const canViewPrices = isAdmin || hasPermission('billing');
+  const canViewPhone = canViewPrices || hasPermission('customers');
   const [searchParams, setSearchParams] = useSearchParams();
   const [orders,          setOrders]          = useState([]);
   const [total,           setTotal]           = useState(0);
@@ -374,7 +376,7 @@ export default function CustomerOrderList() {
                   {/* Customer */}
                   <td className="px-4 py-3">
                     <div className="font-semibold text-gray-900">{o.customer?.name || 'Walk-in Customer'}</div>
-                    {isAdmin && o.customer?.phone && (
+                    {canViewPhone && o.customer?.phone && (
                       <div className="text-xs text-gray-400 font-mono mt-0.5">{o.customer.phone}</div>
                     )}
                     {o.customer?.address && (
@@ -477,7 +479,7 @@ export default function CustomerOrderList() {
                </button>
             </div>
             <div className="p-2">
-              <TailorPrintContent order={previewOrder} customer={previewOrder.customer} showPrices={isAdmin} />
+              <TailorPrintContent order={previewOrder} customer={previewOrder.customer} showPrices={canViewPrices} />
             </div>
           </div>
         </div>

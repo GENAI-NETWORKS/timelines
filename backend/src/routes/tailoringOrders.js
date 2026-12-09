@@ -183,10 +183,18 @@ const stripItemPrices = (item) => {
   return itemCopy;
 };
 
+// Helper: check if user is allowed to view/edit order prices (admin or billing permission)
+const canViewOrderPrices = (user) =>
+  user?.role === 'admin' || Boolean(user?.permissions?.billing);
+
+// Helper: check if user is allowed to view customer phone numbers
+const canViewCustomerPhone = (user) =>
+  user?.role === 'admin' || Boolean(user?.permissions?.billing) || Boolean(user?.permissions?.customers);
+
 // Helper: strip phone and all item prices from an order
-const stripOrderPricesForStaff = (order) => {
+const stripOrderPricesForStaff = (order, hidePhone = true) => {
   if (!order) return order;
-  if (order.customer) {
+  if (hidePhone && order.customer) {
     delete order.customer.phone;
   }
   if (Array.isArray(order.items)) {
@@ -261,10 +269,10 @@ router.get('/', protect, async (req, res, next) => {
       LIMIT ? OFFSET ?
     `, [...params, take, skip]);
     
-    const isStaff = req.user.role !== 'admin';
+    const hidePhone = !canViewCustomerPhone(req.user);
     const formattedOrders = rows.map(r => {
       const o = formatOrderList(r);
-      if (isStaff && o.customer) {
+      if (hidePhone && o.customer) {
         delete o.customer.phone;
       }
       return o;
@@ -288,9 +296,11 @@ router.get('/:id', protect, async (req, res, next) => {
       return res.status(403).json({ message: 'You do not have permission to view this order.' });
     }
 
-    // Hide customer phone number and price details for staff
-    if (isStaff) {
-      stripOrderPricesForStaff(order);
+    // Hide item prices for users without billing access; hide phone if no billing/customers access
+    if (!canViewOrderPrices(req.user)) {
+      stripOrderPricesForStaff(order, !canViewCustomerPhone(req.user));
+    } else if (!canViewCustomerPhone(req.user) && order.customer) {
+      delete order.customer.phone;
     }
 
     res.json(order);
@@ -403,7 +413,9 @@ router.patch('/:id/submit', protect, requirePermission('orders'), async (req, re
   try {
     await db.execute(`UPDATE TailoringOrder SET status=?, updatedAt=NOW() WHERE id=?`, ['Submitted', req.params.id]);
     const order = await getOrderWithItems(req.params.id);
-    if (req.user.role !== 'admin') stripOrderPricesForStaff(order);
+    if (!canViewOrderPrices(req.user)) {
+      stripOrderPricesForStaff(order, !canViewCustomerPhone(req.user));
+    }
     res.json(order);
   } catch (err) { next(err); }
 });
@@ -464,7 +476,7 @@ router.post('/:id/items', protect, requirePermission('orders'), async (req, res,
     const item = rows[0];
     item.details = typeof item.details === 'string' ? JSON.parse(item.details) : item.details || {};
     item.subItems = typeof item.subItems === 'string' ? JSON.parse(item.subItems) : item.subItems || [];
-    res.status(201).json(req.user.role !== 'admin' ? stripItemPrices(item) : item);
+    res.status(201).json(!canViewOrderPrices(req.user) ? stripItemPrices(item) : item);
   } catch (err) { next(err); }
 });
 
@@ -498,8 +510,8 @@ router.put('/:id/items/:itemId', protect, async (req, res, next) => {
       }
     }
 
-    // If staff user edits item, preserve existing prices so they are not wiped
-    if (req.user.role !== 'admin') {
+    // If user without billing/admin access edits item, preserve existing prices so they are not wiped
+    if (!canViewOrderPrices(req.user)) {
       const oldSubs = Array.isArray(existingSubItemsRaw) ? existingSubItemsRaw : [];
       updatedSubItems = updatedSubItems.map((sub, idx) => {
         const old = oldSubs[idx] || {};
@@ -528,7 +540,7 @@ router.put('/:id/items/:itemId', protect, async (req, res, next) => {
     const updated = newRows[0];
     updated.details = typeof updated.details === 'string' ? JSON.parse(updated.details) : updated.details || {};
     updated.subItems = typeof updated.subItems === 'string' ? JSON.parse(updated.subItems) : updated.subItems || [];
-    res.json(req.user.role !== 'admin' ? stripItemPrices(updated) : updated);
+    res.json(!canViewOrderPrices(req.user) ? stripItemPrices(updated) : updated);
   } catch (err) { next(err); }
 });
 
@@ -621,7 +633,7 @@ router.post('/:id/items/:itemId/canvas', protect, upload.single('canvas'), async
     };
 
     await db.execute(`UPDATE TailoringOrderItem SET subItems=?, updatedAt=NOW() WHERE id=?`, [JSON.stringify(subs), req.params.itemId]);
-    const safeSubs = req.user.role !== 'admin' ? stripItemPrices({ subItems: subs }).subItems : subs;
+    const safeSubs = !canViewOrderPrices(req.user) ? stripItemPrices({ subItems: subs }).subItems : subs;
     res.json({ imageUrl, subItems: safeSubs });
   } catch (err) { next(err); }
 });
