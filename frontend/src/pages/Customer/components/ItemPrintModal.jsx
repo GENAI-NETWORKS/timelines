@@ -41,6 +41,7 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
   const subs = Array.isArray(item.subItems) && item.subItems.length > 0 ? item.subItems : [{}];
   const qty = Number(item.quantity) || subs.length || 1;
   const details = item.details || {};
+  const bagDisplay = [order?.bagNo || details.bagNo, order?.bagName || details.bagColour].filter(Boolean).join(' · ');
 
   const measList = measOrder.length > 0 ? measOrder : [
     { key: 'SL', label: 'SL' }, { key: 'SA', label: 'SA' }, { key: 'ARM', label: 'ARM' },
@@ -317,22 +318,14 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
         </head>
         <body>
           <div class="bill-wrapper">
-            <div class="store-header">
-              <div class="store-name">TIMELINES COSTUME DESIGNERS</div>
-              <div class="store-sub">Boutique &amp; Tailoring Studio</div>
-            </div>
-            <hr class="divider" />
             <div class="bill-title">TAILOR ITEM SLIP</div>
             <hr class="divider" />
             <div class="meta-grid">
               ${order?.orderNo ? `<div class="meta-row"><span>Order No: <strong>${esc(order.orderNo)}</strong></span></div>` : ''}
-              ${order?.deliveryDate ? `<div class="meta-row"><span>Delivery: <strong>${esc(fmtDate(order.deliveryDate))}</strong></span></div>` : ''}
-              ${(customer?.name || customer?.phone) ? `
-                <div class="meta-row">
-                  <span>Customer: <strong>${esc(customer?.name || '')}</strong></span>
-                  ${customer?.phone ? `<span>Ph: <strong>${esc(customer.phone)}</strong></span>` : ''}
-                </div>
-              ` : ''}
+              ${bagDisplay ? `<div class="meta-row"><span>Bag No: <strong>${esc(bagDisplay)}</strong></span></div>` : ''}
+              ${order?.orderDate ? `<div class="meta-row"><span>Order Date: <strong>${esc(fmtDate(order.orderDate))}</strong></span></div>` : ''}
+              ${order?.deliveryDate ? `<div class="meta-row"><span>Delivery Date: <strong>${esc(fmtDate(order.deliveryDate))}</strong></span></div>` : ''}
+              ${customer?.name ? `<div class="meta-row"><span>Customer: <strong>${esc(customer.name)}</strong></span></div>` : ''}
             </div>
             <div class="item-head">
               <span>#${rowIndex + 1} ${esc(itemName)}</span>
@@ -437,15 +430,6 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
                 fontFamily: paperSize === 'thermal' ? "'Courier New', Courier, monospace" : 'inherit',
               }}
             >
-              {/* Store Header */}
-              <div className="text-center space-y-0.5 pb-1">
-                <div className="font-extrabold text-base tracking-wide text-gray-900 uppercase">
-                  TIMELINES COSTUME DESIGNERS
-                </div>
-                <div className="text-xs text-gray-600">Boutique &amp; Tailoring Studio</div>
-              </div>
-
-              <div className="border-t border-dashed border-gray-400 my-2" />
               <div className="text-center font-extrabold text-sm uppercase tracking-wider">
                 TAILOR ITEM SLIP
               </div>
@@ -456,14 +440,17 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
                 {order?.orderNo && (
                   <div>Order No: <strong>{order.orderNo}</strong></div>
                 )}
-                {order?.deliveryDate && (
-                  <div>Delivery: <strong>{fmtDate(order.deliveryDate)}</strong></div>
+                {bagDisplay && (
+                  <div>Bag No: <strong>{bagDisplay}</strong></div>
                 )}
-                {(customer?.name || customer?.phone) && (
-                  <div className="flex justify-between gap-2 flex-wrap">
-                    <span>Customer: <strong>{customer?.name || ''}</strong></span>
-                    {customer?.phone && <span>Ph: <strong>{customer.phone}</strong></span>}
-                  </div>
+                {order?.orderDate && (
+                  <div>Order Date: <strong>{fmtDate(order.orderDate)}</strong></div>
+                )}
+                {order?.deliveryDate && (
+                  <div>Delivery Date: <strong>{fmtDate(order.deliveryDate)}</strong></div>
+                )}
+                {customer?.name && (
+                  <div>Customer: <strong>{customer.name}</strong></div>
                 )}
               </div>
 
