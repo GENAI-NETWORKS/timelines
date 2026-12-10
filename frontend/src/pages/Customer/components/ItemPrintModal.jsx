@@ -318,8 +318,6 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
         </head>
         <body>
           <div class="bill-wrapper">
-            <div class="bill-title">TAILOR ITEM SLIP</div>
-            <hr class="divider" />
             <div class="meta-grid">
               ${order?.orderNo ? `<div class="meta-row"><span>Order No: <strong>${esc(order.orderNo)}</strong></span></div>` : ''}
               ${bagDisplay ? `<div class="meta-row"><span>Bag No: <strong>${esc(bagDisplay)}</strong></span></div>` : ''}
@@ -330,12 +328,6 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
             <div class="item-head">
               <span>#${rowIndex + 1} ${esc(itemName)}</span>
               <span>Qty: ${qty}</span>
-            </div>
-            ${details.bagNo || details.bagColour ? `<div class="row"><strong>Bag:</strong> ${esc(details.bagNo || '')} ${details.bagColour ? `(${esc(details.bagColour)})` : ''}</div>` : ''}
-            ${subHtml}
-            <hr class="divider" />
-            <div class="footer-notes">
-              Printed ${new Date().toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
             </div>
           </div>
           <script>
@@ -430,11 +422,6 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
                 fontFamily: paperSize === 'thermal' ? "'Courier New', Courier, monospace" : 'inherit',
               }}
             >
-              <div className="text-center font-extrabold text-sm uppercase tracking-wider">
-                TAILOR ITEM SLIP
-              </div>
-              <div className="border-t border-dashed border-gray-400 my-2" />
-
               {/* Order & Customer Metadata */}
               <div className="space-y-1 text-xs">
                 {order?.orderNo && (
@@ -458,103 +445,6 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
               <div className="border-t-2 border-b-2 border-dashed border-gray-900 my-2 py-1.5 flex justify-between font-black text-sm">
                 <span>#{rowIndex + 1} {itemName}</span>
                 <span>Qty: {qty}</span>
-              </div>
-
-              {(details.bagNo || details.bagColour) && (
-                <div className="text-xs mb-2">
-                  <strong>Bag:</strong> {details.bagNo || ''} {details.bagColour ? `(${details.bagColour})` : ''}
-                </div>
-              )}
-
-              {/* Sub-items */}
-              <div className="space-y-3">
-                {subs.map((sub, sIdx) => {
-                  const blouseMode = sub.blouseMode || 'measurement';
-                  const hasNotes = sub.notes || sub.description;
-                  const imgs = getSubImages(sub);
-
-                  return (
-                    <div key={sIdx} className={sIdx > 0 ? 'pt-2 border-t border-dashed border-gray-400 space-y-1.5' : 'space-y-1.5'}>
-                      {subs.length > 1 && (
-                        <div className="text-xs font-extrabold underline">PIECE {sIdx + 1} OF {subs.length}</div>
-                      )}
-                      {hasNotes && (
-                        <div className="text-xs">
-                          <strong>Notes:</strong> {sub.notes || ''} {sub.description ? `(${sub.description})` : ''}
-                        </div>
-                      )}
-                      {meta.hasMeter && (
-                        <div className="text-xs">
-                          <strong>Cloth:</strong> {sub.source || 'SHOP'}{sub.meter ? ` · ${sub.meter} m` : ''}
-                        </div>
-                      )}
-                      {meta.hasLining && (
-                        <div className="text-xs">
-                          <strong>Lining:</strong> {sub.liningSource || 'SHOP'}{sub.liningMeter ? ` · ${sub.liningMeter} m` : ''}
-                        </div>
-                      )}
-                      {meta.hasSaree && (
-                        <div className="text-xs">
-                          <strong>Sarees:</strong> {sub.numberOfSarees || '-'} · <strong>Falls:</strong> {sub.numberOfFalls || '-'} ({sub.fallsSource || 'SHOP'}){sub.sareeColour ? ` · ${sub.sareeColour}` : ''}
-                        </div>
-                      )}
-                      {(sub.bagNo || sub.bagColour) && (
-                        <div className="text-xs">
-                          <strong>Bag:</strong> {sub.bagNo || ''} {sub.bagColour ? `(${sub.bagColour})` : ''}
-                        </div>
-                      )}
-                      {meta.hasMeasurements && (
-                        <>
-                          <div className="text-xs">
-                            <strong>Type:</strong> {blouseMode === 'sample' ? 'Sample Blouse' : 'Measurements'}
-                          </div>
-                          {blouseMode === 'sample' && sub.sampleBlouseDescription && (
-                            <div className="text-xs"><strong>Sample Note:</strong> {sub.sampleBlouseDescription}</div>
-                          )}
-                          {blouseMode === 'measurement' && (
-                            <div className={`grid gap-1.5 my-1 ${paperSize === 'thermal' ? 'grid-cols-2' : 'grid-cols-4'}`}>
-                              {measList.map((m) => (
-                                <div key={m.key} className="border border-gray-800 p-1 text-center">
-                                  <div className="text-[10px] font-bold uppercase border-b border-dashed border-gray-400 pb-0.5">
-                                    {m.label}
-                                  </div>
-                                  <div className="text-sm font-black pt-0.5">
-                                    {sub[`measurement_${m.key}`] || '\u00A0'}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </>
-                      )}
-                      {meta.hasDesign && (
-                        <>
-                          {sub.frontDesignNotes && <div className="text-xs"><strong>Front:</strong> {sub.frontDesignNotes}</div>}
-                          {sub.backDesignNotes && <div className="text-xs"><strong>Back:</strong> {sub.backDesignNotes}</div>}
-                          {sub.sleeveDesignNotes && <div className="text-xs"><strong>Sleeve:</strong> {sub.sleeveDesignNotes}</div>}
-                        </>
-                      )}
-                      {meta.isArya && sub.aryaWorkNotes && (
-                        <div className="text-xs"><strong>Aari Work:</strong> {sub.aryaWorkNotes}</div>
-                      )}
-                      {imgs.length > 0 && (
-                        <div className={`grid gap-2 pt-1 ${paperSize === 'thermal' ? 'grid-cols-2' : 'grid-cols-3'}`}>
-                          {imgs.map((im) => (
-                            <div key={im.label} className="border border-gray-800 p-1 text-center">
-                              <div className="text-[10px] font-bold mb-1">{im.label}</div>
-                              <img src={resolveImg(im.url)} alt={im.label} className="max-w-full max-h-24 mx-auto object-contain" />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="border-t border-dashed border-gray-400 my-2" />
-              <div className="text-center text-xs text-gray-600">
-                Printed {new Date().toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
               </div>
             </div>
           </div>
