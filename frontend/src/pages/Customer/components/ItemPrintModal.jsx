@@ -38,9 +38,9 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
   const customCfg = item.customConfig || item.details?.customConfig;
   const meta = customCfg ? { ...baseMeta, ...customCfg } : baseMeta;
   const itemName = item.customName || item.details?.customName || meta.label || 'Item';
-  const subs = Array.isArray(item.subItems) && item.subItems.length > 0 ? item.subItems : [{}];
-  const qty = Number(item.quantity) || subs.length || 1;
   const details = item.details || {};
+  const subs = Array.isArray(item.subItems) && item.subItems.length > 0 ? item.subItems : [details];
+  const qty = Number(item.quantity) || subs.length || 1;
   const bagDisplay = [order?.bagNo || details.bagNo, order?.bagName || details.bagColour].filter(Boolean).join(' · ');
 
   const measList = measOrder.length > 0 ? measOrder : [
@@ -63,7 +63,7 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
     { label: 'Sleeve Ref', url: sub.sleeveDesignImageUrl },
   ].filter((x) => x.url);
 
-  const handlePrint = () => {
+  const handlePrint = (includeDetails) => {
     const printWin = window.open('', '_blank', 'width=850,height=950');
     if (!printWin) {
       toast.error('Please allow popups to print the item slip');
@@ -74,16 +74,18 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
     const isA5 = paperSize === 'a5';
     const isA4 = paperSize === 'a4';
 
-    const subHtml = subs.map((sub, sIdx) => {
-      const blouseMode = sub.blouseMode || 'measurement';
+    const subHtml = includeDetails ? subs.map((sub, sIdx) => {
       const hasNotes = sub.notes || sub.description;
 
-      const measCells = measList.map((m) => {
-        const val = sub[`measurement_${m.key}`] || '';
+      const measCells = measList.filter((m) => {
+        const val = sub[`measurement_${m.key}`];
+        return val != null && val !== '';
+      }).map((m) => {
+        const val = sub[`measurement_${m.key}`];
         return `
           <div class="m-cell">
             <div class="m-lbl">${esc(m.label)}</div>
-            <div class="m-val">${val ? esc(val) : '&nbsp;'}</div>
+            <div class="m-val">${esc(val)}</div>
           </div>
         `;
       }).join('');
@@ -106,7 +108,11 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
             <div class="row"><strong>Lining:</strong> ${esc(sub.liningSource || 'SHOP')}${sub.liningMeter ? ` · ${esc(sub.liningMeter)} m` : ''}</div>
           ` : ''}
 
-          ${meta.hasSaree ? `
+          ${meta.hasSource && !meta.hasMeter ? `
+            <div class="row"><strong>Material Source:</strong> ${esc(sub.source || 'SHOP')}</div>
+          ` : ''}
+
+          ${meta.isSaree ? `
             <div class="row"><strong>Sarees:</strong> ${esc(sub.numberOfSarees || '-')} · <strong>Falls:</strong> ${esc(sub.numberOfFalls || '-')} (${esc(sub.fallsSource || 'SHOP')})${sub.sareeColour ? ` · ${esc(sub.sareeColour)}` : ''}</div>
           ` : ''}
 
@@ -114,21 +120,13 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
             <div class="row"><strong>Bag:</strong> ${esc(sub.bagNo || '')} ${sub.bagColour ? `(${esc(sub.bagColour)})` : ''}</div>
           ` : ''}
 
-          ${meta.hasMeasurements ? `
-            <div class="row"><strong>Type:</strong> ${blouseMode === 'sample' ? 'Sample Blouse' : 'Measurements'}</div>
-            ${blouseMode === 'sample' && sub.sampleBlouseDescription ? `
-              <div class="row"><strong>Sample Note:</strong> ${esc(sub.sampleBlouseDescription)}</div>
-            ` : ''}
-            ${blouseMode === 'measurement' ? `
-              <div class="m-grid">${measCells}</div>
-            ` : ''}
-          ` : ''}
+          ${sub.blouseMode === 'sample' ? '<div class="row"><strong>Type:</strong> Sample Blouse</div>' : ''}
+          ${sub.sampleBlouseDescription ? `<div class="row"><strong>Measurement Notes:</strong> ${esc(sub.sampleBlouseDescription)}</div>` : ''}
+          ${measCells ? `<div class="row"><strong>Measurements</strong></div><div class="m-grid">${measCells}</div>` : ''}
 
-          ${meta.hasDesign ? `
-            ${sub.frontDesignNotes ? `<div class="row"><strong>Front:</strong> ${esc(sub.frontDesignNotes)}</div>` : ''}
-            ${sub.backDesignNotes ? `<div class="row"><strong>Back:</strong> ${esc(sub.backDesignNotes)}</div>` : ''}
-            ${sub.sleeveDesignNotes ? `<div class="row"><strong>Sleeve:</strong> ${esc(sub.sleeveDesignNotes)}</div>` : ''}
-          ` : ''}
+          ${sub.frontDesignNotes ? `<div class="row"><strong>Front Design:</strong> ${esc(sub.frontDesignNotes)}</div>` : ''}
+          ${sub.backDesignNotes ? `<div class="row"><strong>Back Design:</strong> ${esc(sub.backDesignNotes)}</div>` : ''}
+          ${sub.sleeveDesignNotes ? `<div class="row"><strong>Sleeve Design:</strong> ${esc(sub.sleeveDesignNotes)}</div>` : ''}
 
           ${meta.isArya && sub.aryaWorkNotes ? `
             <div class="row"><strong>Aari Work:</strong> ${esc(sub.aryaWorkNotes)}</div>
@@ -139,21 +137,21 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
               ${imgs.map((im) => `
                 <div class="img-box">
                   <div class="img-lbl">${esc(im.label)}</div>
-                  <img src="${resolveImg(im.url)}" alt="${esc(im.label)}" />
+                  <img src="${esc(resolveImg(im.url))}" alt="${esc(im.label)}" />
                 </div>
               `).join('')}
             </div>
           ` : ''}
         </div>
       `;
-    }).join('<hr class="divider" />');
+    }).join('<hr class="divider" />') : '';
 
     const html = `
       <!DOCTYPE html>
       <html>
         <head>
           <meta charset="utf-8" />
-          <title>Item Slip - ${esc(itemName)}</title>
+          <title>${includeDetails ? 'Item Details' : 'Item Slip'} - ${esc(itemName)}</title>
           <style>
             @page {
               size: ${isThermal ? '80mm auto' : isA5 ? 'A5 portrait' : 'A4 portrait'};
@@ -245,6 +243,7 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
               font-size: ${isA4 ? '15px' : isA5 ? '14px' : '13px'};
               margin-bottom: 3px;
               word-break: break-word;
+              white-space: pre-wrap;
             }
             .row strong { font-weight: 900 !important; }
             .m-grid {
@@ -277,6 +276,7 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
               margin-top: 6px;
             }
             .img-box {
+              break-inside: avoid;
               border: 1.5px solid #000000;
               padding: 3px;
               text-align: center;
@@ -329,6 +329,8 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
               <span>#${rowIndex + 1} ${esc(itemName)}</span>
               <span>Qty: ${qty}</span>
             </div>
+            ${subHtml}
+            ${includeDetails && order?.notes ? `<div class="row"><strong>Order Notes:</strong> ${esc(order.notes)}</div>` : ''}
           </div>
           <script>
             window.onload = function() {
@@ -389,13 +391,22 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="btn-sm btn-primary shadow-md flex items-center gap-1.5"
-          >
-            <Printer className="w-4 h-4" /> Print Slip
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => handlePrint(false)}
+              className="btn-sm btn-secondary flex items-center gap-1.5"
+            >
+              <Printer className="w-4 h-4" /> Print Slip
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePrint(true)}
+              className="btn-sm btn-primary shadow-md flex items-center gap-1.5"
+            >
+              <Printer className="w-4 h-4" /> Print Full Item Details
+            </button>
+          </div>
         </div>
 
         {/* Live Slip Preview */}

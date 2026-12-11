@@ -270,9 +270,13 @@ const ItemCard = React.memo(function ItemCard({ item, rowIndex, theme, onUpdate,
         </button>
         <button
           type="button"
-          onClick={() => onPrintItem?.(item, rowIndex)}
+          onClick={() => onPrintItem?.({
+            ...item,
+            subItems: subItems.map((sub, index) => index === activeSub ? localSub : sub),
+          })}
           className="p-1 rounded-lg text-gray-500 hover:text-brand-600 hover:bg-white/80 transition-colors"
-          title="Thermal Print (80mm) this item"
+          title="Print this item"
+          aria-label="Print this item"
         >
           <Printer className="w-4 h-4" />
         </button>
