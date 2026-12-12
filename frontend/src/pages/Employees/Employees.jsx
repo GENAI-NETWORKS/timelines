@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Plus, Search, Edit2, Trash2, History, Loader, UserPlus,
   Phone, ImagePlus, Eye, X, Upload, CheckCircle2, UserCheck, Shield
@@ -236,6 +236,8 @@ export default function Employees() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [revision, setRevision] = useState(0);
   const [filterRole, setFilterRole] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [loading, setLoading] = useState(true);
@@ -251,22 +253,35 @@ export default function Employees() {
 
   const LIMIT = 15;
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await getEmployees({ search, page, limit: LIMIT, role: filterRole, status: filterStatus });
-      setEmployees(res.data.employees || []);
-      setTotal(res.data.total || 0);
-    } catch {
-      toast.error('Failed to load employees.');
-    } finally {
-      setLoading(false);
-    }
-  }, [search, page, filterRole, filterStatus]);
+  const load = () => setRevision(value => value + 1);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    const timer = setTimeout(() => {
+      if (search.trim() !== query) {
+        setQuery(search.trim());
+        setPage(1);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search, query]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    getEmployees({ search: query, page, limit: LIMIT, role: filterRole, status: filterStatus }, controller.signal)
+      .then(res => {
+        if (controller.signal.aborted) return;
+        setEmployees(res.data.employees || []);
+        setTotal(res.data.total || 0);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) toast.error('Failed to load employees.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [query, page, filterRole, filterStatus, revision]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -417,7 +432,7 @@ export default function Employees() {
             className="input pl-9 text-sm"
             placeholder="Search by Employee ID, Name, or Phone…"
             value={search}
-            onChange={e => { setSearch(e.target.value); setPage(1); }}
+            onChange={e => setSearch(e.target.value)}
           />
         </div>
         <select
@@ -455,7 +470,7 @@ export default function Employees() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {loading ? (
+              {loading && employees.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="text-center py-12 text-gray-400">
                     <Loader className="w-8 h-8 text-purple-600 animate-spin mx-auto mb-2" />
@@ -508,6 +523,8 @@ export default function Employees() {
                           >
                             <img
                               src={proofFull}
+                              loading="lazy"
+                              decoding="async"
                               alt={emp.name}
                               className="w-10 h-10 object-cover rounded-lg border border-purple-200 group-hover:scale-105 transition-transform shadow-sm"
                             />

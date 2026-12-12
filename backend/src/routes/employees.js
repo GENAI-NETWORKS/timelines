@@ -4,6 +4,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const db = require('../utils/db');
+const initializeOnce = require('../utils/initializeOnce');
 const { protect, adminOnly, requirePermission } = require('../middleware/auth');
 const bcrypt = require('bcryptjs');
 const { logCreate, logUpdate, logDelete } = require('../utils/auditLogger');
@@ -22,14 +23,19 @@ const upload = multer({
 });
 
 // ── Ensure proof columns exist ────────────────────────────────────────────────
-async function ensureColumns() {
-  for (const col of [
-    "ALTER TABLE Employee ADD COLUMN proofUrl VARCHAR(1000) DEFAULT ''",
-    "ALTER TABLE Employee ADD COLUMN proofPublicId VARCHAR(500) DEFAULT ''",
-  ]) {
-    try { await db.query(col); } catch (_) {}
+const ensureColumns = initializeOnce(async () => {
+  const [columns] = await db.query('SHOW COLUMNS FROM Employee');
+  const existing = new Set(columns.map(column => column.Field));
+  const proofColumns = { proofUrl: 'VARCHAR(1000)', proofPublicId: 'VARCHAR(500)' };
+  for (const [name, type] of Object.entries(proofColumns)) {
+    if (existing.has(name)) continue;
+    try {
+      await db.query(`ALTER TABLE Employee ADD COLUMN ${name} ${type} DEFAULT ''`);
+    } catch (error) {
+      if (error.code !== 'ER_DUP_FIELDNAME') throw error;
+    }
   }
-}
+});
 ensureColumns().catch(err => console.error('Employee ensureColumns error:', err));
 
 const resolvePhoto = (file) => {
@@ -79,11 +85,10 @@ router.get('/', protect, async (req, res, next) => {
     
     let whereClause = whereClauses.length ? `WHERE ` + whereClauses.join(' AND ') : '';
 
-    const [[{ total }]] = await db.query(`SELECT COUNT(*) as total FROM Employee ${whereClause}`, params);
-    const [employees] = await db.query(
-      `SELECT * FROM Employee ${whereClause} ORDER BY createdAt DESC LIMIT ? OFFSET ?`,
-      [...params, take, skip]
-    );
+    const [[[{ total }]], [employees]] = await Promise.all([
+      db.query(`SELECT COUNT(*) as total FROM Employee ${whereClause}`, params),
+      db.query(`SELECT * FROM Employee ${whereClause} ORDER BY createdAt DESC LIMIT ? OFFSET ?`, [...params, take, skip]),
+    ]);
 
     res.json({ employees, total, page: parseInt(page), limit: take });
   } catch (err) { next(err); }

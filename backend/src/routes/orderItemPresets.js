@@ -1,12 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../utils/db');
+const initializeOnce = require('../utils/initializeOnce');
 const { protect } = require('../middleware/auth');
 const { v4: uuidv4 } = require('uuid');
 
 // Ensure OrderItemPreset table exists
 let tableReady = false;
-async function ensureTable() {
+const ensureTable = initializeOnce(async () => {
   if (tableReady) return;
   await db.query(`
     CREATE TABLE IF NOT EXISTS OrderItemPreset (
@@ -24,7 +25,7 @@ async function ensureTable() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
   tableReady = true;
-}
+});
 
 // ── GET /api/order-item-presets  — list all presets
 router.get('/', protect, async (req, res, next) => {

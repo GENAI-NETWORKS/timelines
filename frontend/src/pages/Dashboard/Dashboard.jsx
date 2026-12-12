@@ -84,100 +84,59 @@ export default function Dashboard() {
   const { user, isAdmin } = useAuth();
   const navigate = useNavigate();
 
-  const [stats, setStats] = useState(null);
-  const [recentOrders, setRecentOrders] = useState([]);
-  const [recentBills, setRecentBills] = useState([]);
+  const [stats, setStats] = useState({});
+  const [recentOrders, setRecentOrders] = useState(null);
+  const [recentBills, setRecentBills] = useState(null);
   const [lowStockMaterials, setLowStockMaterials] = useState([]);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    async function load() {
-      try {
-        if (isAdmin) {
-          // Parallel fetch across all active tools
-          const [
-            custRes,
-            empRes,
-            ordersRes,
-            notStartedRes,
-            onProgressRes,
-            stitchingRes,
-            notCheckedRes,
-            deliveredRes,
-            materialsRes,
-            billingRes,
-            tailorStaffRes
-          ] = await Promise.allSettled([
-            getCustomers({ limit: 1 }),
-            getEmployees({ limit: 1 }),
-            getTailoringOrders({ limit: 6 }),
-            getTailoringOrders({ status: 'Not yet started', limit: 1 }),
-            getTailoringOrders({ status: 'On Progress', limit: 1 }),
-            getTailoringOrders({ status: 'Stitching Completed', limit: 1 }),
-            getTailoringOrders({ status: 'Not yet Checked', limit: 1 }),
-            getTailoringOrders({ status: 'Delivered', limit: 1 }),
-            getMaterials(),
-            getBillingRecords({ limit: 5 }),
-            getTailorStaff()
-          ]);
+    let active = true;
+    setStats({});
+    setRecentOrders(null);
+    setRecentBills(null);
+    setLowStockMaterials([]);
 
-          const val = (res, getter, fallback = 0) => {
-            if (res.status === 'fulfilled') {
-              try { return getter(res.value) ?? fallback; } catch { return fallback; }
-            }
-            return fallback;
-          };
+    const updateStats = values => setStats(current => ({ ...current, ...values }));
+    const load = (request, onSuccess, onError) => {
+      request.then(({ data }) => {
+        if (active) onSuccess(data);
+      }).catch(error => {
+        if (!active) return;
+        console.error('Dashboard load error:', error);
+        onError?.();
+      });
+    };
 
-          const materialsList = val(materialsRes, r => r.data.materials || [], []);
-          const stockVal = materialsList.reduce((acc, m) => {
-            const avail = Math.max(0, parseFloat(m.stockIn || 0) - parseFloat(m.stockOut || 0));
-            return acc + (parseFloat(m.pricing || 0) * avail);
-          }, 0);
-          const lowStockList = materialsList.filter(m => {
-            const avail = parseFloat(m.stockIn || 0) - parseFloat(m.stockOut || 0);
-            return avail <= 5;
-          });
+    const orderParams = isAdmin ? { limit: 6, includeStatusCounts: true } : { limit: 20 };
+    load(getTailoringOrders(orderParams), data => {
+      setRecentOrders(data.orders || []);
+      updateStats({ totalOrders: data.total, ...data.statusCounts });
+    }, () => setRecentOrders(undefined));
 
-          const billingData = val(billingRes, r => r.data, {});
-          const billingStats = billingData.stats || {};
-
-          setStats({
-            customers:          val(custRes,        r => r.data.total),
-            employees:          val(empRes,         r => r.data.total),
-            totalOrders:        val(ordersRes,      r => r.data.total),
-            notStarted:         val(notStartedRes,  r => r.data.total),
-            onProgress:         val(onProgressRes,  r => r.data.total),
-            stitchingCompleted: val(stitchingRes,   r => r.data.total),
-            notChecked:         val(notCheckedRes,  r => r.data.total),
-            delivered:          val(deliveredRes,   r => r.data.total),
-            billingRevenue:     billingStats.totalRevenue || 0,
-            billingCount:       billingStats.totalBills || 0,
-            materialsCount:     materialsList.length,
-            materialsStockVal:  stockVal,
-            lowStockCount:      lowStockList.length,
-            tailorsCount:       val(tailorStaffRes, r => r.data.total ?? r.data.staff?.length),
-          });
-
-          if (ordersRes.status === 'fulfilled') {
-            setRecentOrders(ordersRes.value.data.orders || []);
-          }
-          if (billingRes.status === 'fulfilled') {
-            setRecentBills(billingRes.value.data.records || []);
-          }
-          setLowStockMaterials(lowStockList.slice(0, 4));
-        } else {
-          // Staff View
-          const ordersRes = await getTailoringOrders({ limit: 20 });
-          setRecentOrders(ordersRes.data.orders || []);
-        }
-      } catch (err) {
-        console.error('Dashboard load error:', err);
-      } finally {
-        setLoading(false);
-      }
+    if (isAdmin) {
+      load(getBillingRecords({ limit: 5, view: 'dashboard' }), data => {
+        setRecentBills(data.records || []);
+        updateStats({ billingRevenue: data.stats?.totalRevenue, billingCount: data.stats?.totalBills });
+      }, () => setRecentBills(undefined));
+      load(getCustomers({ limit: 1 }), data => updateStats({ customers: data.total }));
+      load(getEmployees({ limit: 1 }), data => updateStats({ employees: data.total }));
+      load(getTailorStaff(), data => updateStats({ tailorsCount: data.total ?? data.staff?.length }));
+      load(getMaterials(), data => {
+        const materials = data.materials || [];
+        const available = material => Number(material.stockIn || 0) - Number(material.stockOut || 0);
+        const lowStock = materials.filter(material => available(material) <= 5);
+        updateStats({
+          materialsCount: materials.length,
+          materialsStockVal: materials.reduce((sum, material) =>
+            sum + Number(material.pricing || 0) * Math.max(0, available(material)), 0),
+          lowStockCount: lowStock.length,
+        });
+        setLowStockMaterials(lowStock.slice(0, 4));
+      });
     }
-    load();
-  }, [isAdmin]);
+
+    return () => { active = false; };
+  }, [isAdmin, user?.id]);
 
   return (
     <div className="space-y-6 animate-fade-in pb-12">
@@ -233,301 +192,290 @@ export default function Dashboard() {
 
       {isAdmin && (
         <>
-          {loading ? (
-            <div className="flex justify-center py-16">
-              <div className="text-center">
-                <Loader className="w-8 h-8 text-brand-400 animate-spin mx-auto mb-2" />
-                <p className="text-xs text-gray-400">Loading store dashboard…</p>
+        {/* ── Order Status Pipeline ──────────────────────────────────────── */}
+        <div>
+          <div className="flex items-center justify-between mb-3 px-1">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+              <ShoppingBag className="w-3.5 h-3.5 text-purple-600" /> Customer Orders Status
+            </h3>
+            <Link to="/customer/list" className="text-xs text-purple-600 hover:text-purple-800 font-semibold flex items-center gap-0.5">
+              View All Orders <ChevronRight className="w-3 h-3" />
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <StatCard
+              icon={ShoppingBag}
+              label="Total Orders"
+              value={stats?.totalOrders}
+              sub="All customer bookings"
+              color="bg-purple-600"
+              to="/customer/list"
+              badge="All"
+            />
+            <StatCard
+              icon={Clock}
+              label="Not Yet Started"
+              value={stats?.notStarted}
+              sub="Awaiting tailoring"
+              color="bg-amber-500"
+              to="/customer/list?status=Not yet started"
+              badge="Pending"
+            />
+            <StatCard
+              icon={TrendingUp}
+              label="On Progress"
+              value={stats?.onProgress}
+              sub="In active stitching"
+              color="bg-blue-600"
+              to="/customer/list?status=On Progress"
+              badge="Active"
+            />
+            <StatCard
+              icon={Scissors}
+              label="Stitching Done"
+              value={stats?.stitchingCompleted}
+              sub="Stitching finished"
+              color="bg-purple-700"
+              to="/customer/list?status=Stitching Completed"
+              badge="Stitched"
+            />
+            <StatCard
+              icon={AlertCircle}
+              label="Not Checked"
+              value={stats?.notChecked}
+              sub="Awaiting quality check"
+              color="bg-rose-500"
+              to="/customer/list?status=Not yet Checked"
+              badge="QC"
+            />
+            <StatCard
+              icon={CheckCircle}
+              label="Delivered"
+              value={stats?.delivered}
+              sub="Completed & handed over"
+              color="bg-emerald-600"
+              to="/customer/list?status=Delivered"
+              badge="Done"
+            />
+          </div>
+        </div>
+
+        {/* ── Store Operations & Finance ─────────────────────────────────── */}
+        <div>
+          <div className="flex items-center justify-between mb-3 px-1">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+              <IndianRupee className="w-3.5 h-3.5 text-emerald-600" /> Business & Store Overview
+            </h3>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
+            <StatCard
+              icon={IndianRupee}
+              label="Billing Revenue"
+              value={stats?.billingRevenue == null ? undefined : `₹ ${fmt(stats?.billingRevenue)}`}
+              sub={stats?.billingCount == null ? undefined : `${stats.billingCount} bills issued`}
+              color="bg-emerald-600"
+              to="/billing/records"
+            />
+            <StatCard
+              icon={Package}
+              label="Materials Stock"
+              value={stats?.materialsStockVal == null ? undefined : `₹ ${fmt(stats?.materialsStockVal)}`}
+              sub={stats?.materialsCount == null ? undefined : `${stats.materialsCount} raw material types`}
+              color="bg-indigo-600"
+              to="/materials"
+            />
+            <StatCard
+              icon={Scissors}
+              label="Tailors Staff"
+              value={stats?.tailorsCount}
+              sub="Piece & contract tailors"
+              color="bg-violet-600"
+              to="/tailors-payment"
+            />
+            <StatCard
+              icon={Users}
+              label="Customers"
+              value={stats?.customers}
+              sub="Registered customer base"
+              color="bg-blue-500"
+              to="/customers"
+            />
+            <StatCard
+              icon={UserSquare2}
+              label="Employees"
+              value={stats?.employees}
+              sub="Store staff & tailors"
+              color="bg-sky-600"
+              to="/employees"
+            />
+          </div>
+        </div>
+
+        {/* ── Main Content Columns: Orders + Recent Bills ───────────────── */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mt-2">
+          {/* Left (7 cols): Recent Customer Orders Table */}
+          <div className="lg:col-span-7 card overflow-hidden flex flex-col justify-between">
+            <div>
+              <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between bg-gray-50/60">
+                <div className="flex items-center gap-2">
+                  <ShoppingBag className="w-4 h-4 text-purple-600" />
+                  <h3 className="font-bold text-gray-900 text-sm">Recent Customer Orders</h3>
+                </div>
+                <Link to="/customer/list" className="text-xs text-purple-600 hover:text-purple-800 font-semibold">
+                  View all orders →
+                </Link>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-gray-100 text-gray-500 bg-gray-50/40 uppercase tracking-wider text-[10px]">
+                      <th className="py-2.5 px-3.5 text-left">Order No</th>
+                      <th className="py-2.5 px-3.5 text-left">Customer</th>
+                      <th className="py-2.5 px-3.5 text-left">Delivery Date</th>
+                      <th className="py-2.5 px-3.5 text-center">Status</th>
+                      <th className="py-2.5 px-3.5 text-right">Items</th>
+                      <th className="py-2.5 px-3.5 text-center">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {!recentOrders?.length ? (
+                      <tr>
+                        <td colSpan={6} className="text-center py-10 text-gray-400">
+                          {recentOrders === null ? 'Loading orders…' : recentOrders ? 'No customer orders created yet.' : 'Could not load orders.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      recentOrders.map((order) => {
+                        const norm = normalizeStatus(order.status);
+                        const cfg = STATUS_CONFIG[norm] || STATUS_CONFIG['Not yet started'];
+                        return (
+                          <tr key={order.id} className="hover:bg-purple-50/30 transition-colors">
+                            <td className="py-3 px-3.5 font-mono font-bold text-purple-700">
+                              {order.orderNo || `ORD-${String(order.id).slice(-4)}`}
+                            </td>
+                            <td className="py-3 px-3.5">
+                              <div className="font-semibold text-gray-900">{order.customer?.name || 'Walk-in'}</div>
+                              {order.customer?.phone && (
+                                <div className="text-[11px] text-gray-400 font-mono">{order.customer.phone}</div>
+                              )}
+                            </td>
+                            <td className="py-3 px-3.5 text-gray-600 whitespace-nowrap">
+                              {order.deliveryDate ? format(new Date(order.deliveryDate), 'dd MMM yy') : ''}
+                            </td>
+                            <td className="py-3 px-3.5 text-center whitespace-nowrap">
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${cfg.badge}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${cfg.dot}`} />
+                                {cfg.label}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3.5 text-right font-medium text-gray-600">
+                              {order._count?.items ?? order.items?.length ?? 1}
+                            </td>
+                            <td className="py-3 px-3.5 text-center">
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/customer/${order.id}`)}
+                                className="btn-icon text-purple-600 hover:text-purple-800 hover:bg-purple-50"
+                                title="Open Order"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
-          ) : (
-            <>
-              {/* ── Order Status Pipeline ──────────────────────────────────────── */}
-              <div>
-                <div className="flex items-center justify-between mb-3 px-1">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
-                    <ShoppingBag className="w-3.5 h-3.5 text-purple-600" /> Customer Orders Status
-                  </h3>
-                  <Link to="/customer/list" className="text-xs text-purple-600 hover:text-purple-800 font-semibold flex items-center gap-0.5">
-                    View All Orders <ChevronRight className="w-3 h-3" />
+          </div>
+
+          {/* Right (5 cols): Recent Billing Records & Stock Alerts */}
+          <div className="lg:col-span-5 space-y-4">
+            {/* Recent Bills */}
+            <div className="card overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between bg-gray-50/60">
+                <div className="flex items-center gap-2">
+                  <Receipt className="w-4 h-4 text-emerald-600" />
+                  <h3 className="font-bold text-gray-900 text-sm">Recent Billing Receipts</h3>
+                </div>
+                <Link to="/billing/records" className="text-xs text-emerald-600 hover:text-emerald-800 font-semibold">
+                  View records →
+                </Link>
+              </div>
+
+              <div className="p-3 divide-y divide-gray-100">
+                {!recentBills?.length ? (
+                  <p className="text-center py-6 text-xs text-gray-400">{recentBills === null ? 'Loading bills…' : recentBills ? 'No bills generated yet.' : 'Could not load bills.'}</p>
+                ) : (
+                  recentBills.map((b) => (
+                    <div key={b.id} className="py-2.5 px-2 flex items-center justify-between hover:bg-gray-50 rounded-lg transition-colors">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-xs text-gray-900">{b.billNo}</span>
+                          <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-gray-100 text-gray-600 uppercase">
+                            {b.paymentMode || 'Cash'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-gray-500 truncate mt-0.5">
+                          {b.customerName || 'Walk-in Customer'}
+                        </div>
+                      </div>
+                      <div className="text-right flex-shrink-0">
+                        <div className="font-bold font-mono text-xs text-emerald-700">
+                          ₹ {fmt(b.grandTotal)}
+                        </div>
+                        <div className="text-[10px] text-gray-400">
+                          {b.billDate ? new Date(b.billDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : ''}
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Low Stock Materials Alert (if any) */}
+            {stats?.lowStockCount > 0 && (
+              <div className="card p-4 border border-rose-200 bg-rose-50/40">
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                    <h4 className="text-xs font-bold text-rose-900">
+                      Low Stock Alert ({stats.lowStockCount} materials)
+                    </h4>
+                  </div>
+                  <Link to="/materials" className="text-[11px] text-rose-700 hover:underline font-semibold">
+                    Manage →
                   </Link>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                  <StatCard
-                    icon={ShoppingBag}
-                    label="Total Orders"
-                    value={stats?.totalOrders}
-                    sub="All customer bookings"
-                    color="bg-purple-600"
-                    to="/customer/list"
-                    badge="All"
-                  />
-                  <StatCard
-                    icon={Clock}
-                    label="Not Yet Started"
-                    value={stats?.notStarted}
-                    sub="Awaiting tailoring"
-                    color="bg-amber-500"
-                    to="/customer/list?status=Not yet started"
-                    badge="Pending"
-                  />
-                  <StatCard
-                    icon={TrendingUp}
-                    label="On Progress"
-                    value={stats?.onProgress}
-                    sub="In active stitching"
-                    color="bg-blue-600"
-                    to="/customer/list?status=On Progress"
-                    badge="Active"
-                  />
-                  <StatCard
-                    icon={Scissors}
-                    label="Stitching Done"
-                    value={stats?.stitchingCompleted}
-                    sub="Stitching finished"
-                    color="bg-purple-700"
-                    to="/customer/list?status=Stitching Completed"
-                    badge="Stitched"
-                  />
-                  <StatCard
-                    icon={AlertCircle}
-                    label="Not Checked"
-                    value={stats?.notChecked}
-                    sub="Awaiting quality check"
-                    color="bg-rose-500"
-                    to="/customer/list?status=Not yet Checked"
-                    badge="QC"
-                  />
-                  <StatCard
-                    icon={CheckCircle}
-                    label="Delivered"
-                    value={stats?.delivered}
-                    sub="Completed & handed over"
-                    color="bg-emerald-600"
-                    to="/customer/list?status=Delivered"
-                    badge="Done"
-                  />
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {lowStockMaterials.map(m => (
+                    <span key={m.id} className="text-[11px] px-2 py-0.5 rounded-md bg-white border border-rose-200 text-rose-800 font-medium">
+                      {m.name}: <strong className="font-bold">{m.stockAvailable || 0} {m.unit}</strong>
+                    </span>
+                  ))}
                 </div>
               </div>
-
-              {/* ── Store Operations & Finance ─────────────────────────────────── */}
-              <div>
-                <div className="flex items-center justify-between mb-3 px-1">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
-                    <IndianRupee className="w-3.5 h-3.5 text-emerald-600" /> Business & Store Overview
-                  </h3>
-                </div>
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3.5">
-                  <StatCard
-                    icon={IndianRupee}
-                    label="Billing Revenue"
-                    value={`₹ ${fmt(stats?.billingRevenue)}`}
-                    sub={`${stats?.billingCount || 0} bills issued`}
-                    color="bg-emerald-600"
-                    to="/billing/records"
-                  />
-                  <StatCard
-                    icon={Package}
-                    label="Materials Stock"
-                    value={`₹ ${fmt(stats?.materialsStockVal)}`}
-                    sub={`${stats?.materialsCount || 0} raw material types`}
-                    color="bg-indigo-600"
-                    to="/materials"
-                  />
-                  <StatCard
-                    icon={Scissors}
-                    label="Tailors Staff"
-                    value={stats?.tailorsCount}
-                    sub="Piece & contract tailors"
-                    color="bg-violet-600"
-                    to="/tailors-payment"
-                  />
-                  <StatCard
-                    icon={Users}
-                    label="Customers"
-                    value={stats?.customers}
-                    sub="Registered customer base"
-                    color="bg-blue-500"
-                    to="/customers"
-                  />
-                  <StatCard
-                    icon={UserSquare2}
-                    label="Employees"
-                    value={stats?.employees}
-                    sub="Store staff & tailors"
-                    color="bg-sky-600"
-                    to="/employees"
-                  />
-                </div>
-              </div>
-
-              {/* ── Main Content Columns: Orders + Recent Bills ───────────────── */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mt-2">
-                {/* Left (7 cols): Recent Customer Orders Table */}
-                <div className="lg:col-span-7 card overflow-hidden flex flex-col justify-between">
-                  <div>
-                    <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between bg-gray-50/60">
-                      <div className="flex items-center gap-2">
-                        <ShoppingBag className="w-4 h-4 text-purple-600" />
-                        <h3 className="font-bold text-gray-900 text-sm">Recent Customer Orders</h3>
-                      </div>
-                      <Link to="/customer/list" className="text-xs text-purple-600 hover:text-purple-800 font-semibold">
-                        View all orders →
-                      </Link>
-                    </div>
-
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs">
-                        <thead>
-                          <tr className="border-b border-gray-100 text-gray-500 bg-gray-50/40 uppercase tracking-wider text-[10px]">
-                            <th className="py-2.5 px-3.5 text-left">Order No</th>
-                            <th className="py-2.5 px-3.5 text-left">Customer</th>
-                            <th className="py-2.5 px-3.5 text-left">Delivery Date</th>
-                            <th className="py-2.5 px-3.5 text-center">Status</th>
-                            <th className="py-2.5 px-3.5 text-right">Items</th>
-                            <th className="py-2.5 px-3.5 text-center">Action</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {recentOrders.length === 0 ? (
-                            <tr>
-                              <td colSpan={6} className="text-center py-10 text-gray-400">
-                                No customer orders created yet.
-                              </td>
-                            </tr>
-                          ) : (
-                            recentOrders.map((order) => {
-                              const norm = normalizeStatus(order.status);
-                              const cfg = STATUS_CONFIG[norm] || STATUS_CONFIG['Not yet started'];
-                              return (
-                                <tr key={order.id} className="hover:bg-purple-50/30 transition-colors">
-                                  <td className="py-3 px-3.5 font-mono font-bold text-purple-700">
-                                    {order.orderNo || `ORD-${String(order.id).slice(-4)}`}
-                                  </td>
-                                  <td className="py-3 px-3.5">
-                                    <div className="font-semibold text-gray-900">{order.customer?.name || 'Walk-in'}</div>
-                                    {order.customer?.phone && (
-                                      <div className="text-[11px] text-gray-400 font-mono">{order.customer.phone}</div>
-                                    )}
-                                  </td>
-                                  <td className="py-3 px-3.5 text-gray-600 whitespace-nowrap">
-                                    {order.deliveryDate ? format(new Date(order.deliveryDate), 'dd MMM yy') : ''}
-                                  </td>
-                                  <td className="py-3 px-3.5 text-center whitespace-nowrap">
-                                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${cfg.badge}`}>
-                                      <span className={`w-1.5 h-1.5 rounded-full ${cfg.dot}`} />
-                                      {cfg.label}
-                                    </span>
-                                  </td>
-                                  <td className="py-3 px-3.5 text-right font-medium text-gray-600">
-                                    {order._count?.items ?? order.items?.length ?? 1}
-                                  </td>
-                                  <td className="py-3 px-3.5 text-center">
-                                    <button
-                                      type="button"
-                                      onClick={() => navigate(`/customer/${order.id}`)}
-                                      className="btn-icon text-purple-600 hover:text-purple-800 hover:bg-purple-50"
-                                      title="Open Order"
-                                    >
-                                      <Eye className="w-3.5 h-3.5" />
-                                    </button>
-                                  </td>
-                                </tr>
-                              );
-                            })
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right (5 cols): Recent Billing Records & Stock Alerts */}
-                <div className="lg:col-span-5 space-y-4">
-                  {/* Recent Bills */}
-                  <div className="card overflow-hidden">
-                    <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between bg-gray-50/60">
-                      <div className="flex items-center gap-2">
-                        <Receipt className="w-4 h-4 text-emerald-600" />
-                        <h3 className="font-bold text-gray-900 text-sm">Recent Billing Receipts</h3>
-                      </div>
-                      <Link to="/billing/records" className="text-xs text-emerald-600 hover:text-emerald-800 font-semibold">
-                        View records →
-                      </Link>
-                    </div>
-
-                    <div className="p-3 divide-y divide-gray-100">
-                      {recentBills.length === 0 ? (
-                        <p className="text-center py-6 text-xs text-gray-400">No bills generated yet.</p>
-                      ) : (
-                        recentBills.map((b) => (
-                          <div key={b.id} className="py-2.5 px-2 flex items-center justify-between hover:bg-gray-50 rounded-lg transition-colors">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono font-bold text-xs text-gray-900">{b.billNo}</span>
-                                <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-gray-100 text-gray-600 uppercase">
-                                  {b.paymentMode || 'Cash'}
-                                </span>
-                              </div>
-                              <div className="text-[11px] text-gray-500 truncate mt-0.5">
-                                {b.customerName || 'Walk-in Customer'}
-                              </div>
-                            </div>
-                            <div className="text-right flex-shrink-0">
-                              <div className="font-bold font-mono text-xs text-emerald-700">
-                                ₹ {fmt(b.grandTotal)}
-                              </div>
-                              <div className="text-[10px] text-gray-400">
-                                {b.billDate ? new Date(b.billDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : ''}
-                              </div>
-                            </div>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Low Stock Materials Alert (if any) */}
-                  {stats?.lowStockCount > 0 && (
-                    <div className="card p-4 border border-rose-200 bg-rose-50/40">
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center gap-2">
-                          <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
-                          <h4 className="text-xs font-bold text-rose-900">
-                            Low Stock Alert ({stats.lowStockCount} materials)
-                          </h4>
-                        </div>
-                        <Link to="/materials" className="text-[11px] text-rose-700 hover:underline font-semibold">
-                          Manage →
-                        </Link>
-                      </div>
-                      <div className="mt-2.5 flex flex-wrap gap-2">
-                        {lowStockMaterials.map(m => (
-                          <span key={m.id} className="text-[11px] px-2 py-0.5 rounded-md bg-white border border-rose-200 text-rose-800 font-medium">
-                            {m.name}: <strong className="font-bold">{m.stockAvailable || 0} {m.unit}</strong>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </>
-          )}
+            )}
+          </div>
+        </div>
         </>
       )}
 
       {/* ── Staff View (Non-admin) ───────────────────────────────────────────── */}
       {!isAdmin && (
-        loading ? (
+        recentOrders === null ? (
           <div className="flex justify-center py-10"><Loader className="w-8 h-8 text-brand-400 animate-spin" /></div>
         ) : (
           <div className="space-y-6">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-semibold text-xl text-gray-900">My Assigned Tasks</h3>
             </div>
-            {recentOrders.length === 0 ? (
-              <div className="card p-10 text-center text-gray-500">No tasks assigned to you right now.</div>
+            {!recentOrders?.length ? (
+              <div className="card p-10 text-center text-gray-500">{recentOrders ? 'No tasks assigned to you right now.' : 'Could not load assigned tasks.'}</div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {recentOrders.map(order => {

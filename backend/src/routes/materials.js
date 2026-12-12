@@ -1,11 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../utils/db');
+const initializeOnce = require('../utils/initializeOnce');
 const { protect, adminOnly, requirePermission } = require('../middleware/auth');
 const { v4: uuidv4 } = require('uuid');
 
 // Ensure Materials table exists
-async function ensureTable() {
+const ensureTable = initializeOnce(async () => {
   await db.query(`
     CREATE TABLE IF NOT EXISTS Materials (
       id          VARCHAR(64)    PRIMARY KEY,
@@ -20,7 +21,7 @@ async function ensureTable() {
       INDEX idx_name (name)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
-}
+});
 
 ensureTable().catch(err => console.error('Materials table init error:', err));
 

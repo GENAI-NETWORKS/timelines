@@ -4,6 +4,7 @@ const multer  = require('multer');
 const path    = require('path');
 const fs      = require('fs');
 const db      = require('../utils/db');
+const initializeOnce = require('../utils/initializeOnce');
 const { protect, adminOnly, requirePermission } = require('../middleware/auth');
 const { getStorage, cloudinary, isCloudinaryConfigured } = require('../utils/cloudinary');
 const { v4: uuidv4 } = require('uuid');
@@ -20,7 +21,7 @@ const upload  = multer({
 });
 
 // ── Ensure table exists ───────────────────────────────────────────────────────
-async function ensureTable() {
+const ensureTable = initializeOnce(async () => {
   await db.query(`
     CREATE TABLE IF NOT EXISTS TailorsPayment (
       id            VARCHAR(64)    PRIMARY KEY,
@@ -37,7 +38,7 @@ async function ensureTable() {
       INDEX idx_name (name)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
-}
+});
 ensureTable().catch(err => console.error('TailorsPayment table init error:', err));
 
 const fmtIST = (dt) => {

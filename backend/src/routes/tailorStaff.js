@@ -4,6 +4,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const db = require('../utils/db');
+const initializeOnce = require('../utils/initializeOnce');
 const { protect, adminOnly, requirePermission } = require('../middleware/auth');
 const { getStorage, cloudinary, isCloudinaryConfigured } = require('../utils/cloudinary');
 const { v4: uuidv4 } = require('uuid');
@@ -31,7 +32,7 @@ const resolvePhoto = (file) => {
 };
 
 // ── Ensure all tables exist ───────────────────────────────────────────────────
-async function ensureTables() {
+const ensureTables = initializeOnce(async () => {
   await db.query(`
     CREATE TABLE IF NOT EXISTS TailorStaff (
       id            VARCHAR(64)   PRIMARY KEY,
@@ -86,7 +87,7 @@ async function ensureTables() {
       INDEX idx_monthYear (monthYear)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
-}
+});
 ensureTables().catch(err => console.error('TailorStaff tables init error:', err));
 
 // ── Auto-generate numeric Employee ID ────────────────────────────────────────

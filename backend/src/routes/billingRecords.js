@@ -269,6 +269,7 @@ router.get('/', protect, requireBillingAccess, async (req, res, next) => {
       dateTo = '',
       page = 1,
       limit = 50,
+      view = '',
     } = req.query;
 
     const conditions = [];
@@ -296,35 +297,33 @@ router.get('/', protect, requireBillingAccess, async (req, res, next) => {
     const skip  = (parseInt(page) - 1) * parseInt(limit);
     const take  = parseInt(limit);
 
-    const [[{ total }]] = await db.query(
-      `SELECT COUNT(*) as total FROM BillingRecord ${where}`,
-      params
-    );
+    const summary = view === 'summary';
+    const dashboard = view === 'dashboard';
+    const fields = dashboard
+      ? 'id, billNo, billDate, customerName, paymentMode, grandTotal'
+      : summary
+      ? 'id, billNo, billDate, customerName, customerPhone, paymentMode, grandTotal, advanceAmount, balanceAmount, cashier, createdBy, lastEditedBy, editCount, JSON_LENGTH(items) AS itemCount'
+      : '*';
 
-    const [records] = await db.query(
-      `SELECT * FROM BillingRecord ${where} ORDER BY createdAt DESC LIMIT ? OFFSET ?`,
-      [...params, take, skip]
-    );
+    const statsFields = summary ? 'COUNT(*) AS totalBills' : `
+         COALESCE(SUM(grandTotal), 0)      AS totalRevenue,
+         COALESCE(SUM(advanceAmount), 0)   AS totalAdvance,
+         COALESCE(SUM(balanceAmount), 0)   AS totalBalance,
+         COUNT(*)                           AS totalBills,
+         COALESCE(SUM(discountAmount), 0)  AS totalDiscount`;
 
-    const parsed = records.map(r => ({
+    const [[records], [[stats]]] = await Promise.all([
+      db.query(`SELECT ${fields} FROM BillingRecord ${where} ORDER BY createdAt DESC LIMIT ? OFFSET ?`, [...params, take, skip]),
+      db.query(`SELECT ${statsFields} FROM BillingRecord ${where}`, params),
+    ]);
+
+    const parsed = summary || dashboard ? records : records.map(r => ({
       ...r,
       items: typeof r.items === 'string' ? JSON.parse(r.items) : r.items,
       createdAt: fmtIST(r.createdAt),
       updatedAt: fmtIST(r.updatedAt),
     }));
-
-    const [[stats]] = await db.query(
-      `SELECT
-         COALESCE(SUM(grandTotal), 0)      AS totalRevenue,
-         COALESCE(SUM(advanceAmount), 0)   AS totalAdvance,
-         COALESCE(SUM(balanceAmount), 0)   AS totalBalance,
-         COUNT(*)                           AS totalBills,
-         COALESCE(SUM(discountAmount), 0)  AS totalDiscount
-       FROM BillingRecord ${where}`,
-      params
-    );
-
-    res.json({ records: parsed, total, page: parseInt(page), limit: take, stats });
+    res.json({ records: parsed, total: stats.totalBills, page: parseInt(page), limit: take, ...(summary ? {} : { stats }) });
   } catch (err) {
     next(err);
   }

@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X, Search, RefreshCw, Printer, Edit2, Trash2, FileText,
   IndianRupee, Calendar, User, Phone, CheckCircle2, AlertTriangle, Eye, ShieldAlert
 } from 'lucide-react';
-import { getBillingRecords, deleteBillingRecord } from '../../api/billingRecords';
+import { getBillingRecords, getBillingRecordById, deleteBillingRecord } from '../../api/billingRecords';
 import { getAssignableUsers } from '../../api/panelUsers';
 import { useAuth } from '../../context/AuthContext';
 import { formatINR } from './billUtils';
@@ -18,11 +19,13 @@ export default function SavedBillsModal({ isOpen, onClose }) {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const LIMIT = 10;
 
   // Edit Bill State
   const [editingRecord, setEditingRecord] = useState(null);
+  const [loadingEdit, setLoadingEdit] = useState(null);
 
   // Delete Confirmation State
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -32,36 +35,58 @@ export default function SavedBillsModal({ isOpen, onClose }) {
   // Panel users list for actor selection
   const [panelUsers, setPanelUsers] = useState([]);
 
-  // Fetch panel users for delete authorization
+  const needsPanelUsers = Boolean(deleteTarget) && panelUsers.length === 0;
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && needsPanelUsers) {
       getAssignableUsers()
         .then(res => setPanelUsers(res.data || []))
         .catch(() => {});
     }
-  }, [isOpen]);
+  }, [isOpen, needsPanelUsers]);
 
-  const loadBills = useCallback(async () => {
-    if (!isOpen) return;
-    setLoading(true);
-    try {
-      const res = await getBillingRecords({
-        search,
-        page,
-        limit: LIMIT,
-      });
-      setRecords(res.data.records || []);
-      setTotal(res.data.total || 0);
-    } catch (err) {
-      toast.error('Failed to load saved bills');
-    } finally {
-      setLoading(false);
-    }
-  }, [isOpen, search, page]);
+  const [revision, setRevision] = useState(0);
+  const loadBills = useCallback(() => setRevision(value => value + 1), []);
 
   useEffect(() => {
-    loadBills();
-  }, [loadBills]);
+    const timeout = setTimeout(() => {
+      if (search.trim() !== query) {
+        setQuery(search.trim());
+        setPage(1);
+      }
+    }, 250);
+    return () => clearTimeout(timeout);
+  }, [search, query]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const controller = new AbortController();
+    setLoading(true);
+    getBillingRecords({ search: query, page, limit: LIMIT, view: 'summary' }, controller.signal)
+      .then(res => {
+        if (controller.signal.aborted) return;
+        setRecords(res.data.records || []);
+        setTotal(res.data.total || 0);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) toast.error('Failed to load saved bills');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [isOpen, query, page, revision]);
+
+  const openBillEditor = async (id) => {
+    setLoadingEdit(id);
+    try {
+      const response = await getBillingRecordById(id);
+      setEditingRecord(response.data);
+    } catch {
+      toast.error('Failed to load bill details');
+    } finally {
+      setLoadingEdit(null);
+    }
+  };
 
   // Handle Delete Confirmation
   const handleDeleteConfirm = async () => {
@@ -87,18 +112,24 @@ export default function SavedBillsModal({ isOpen, onClose }) {
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 animate-fade-in">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col border border-purple-100 overflow-hidden">
+  return createPortal(
+    <div className="fixed inset-0 z-[1000] flex items-center justify-center p-3 sm:p-5">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" aria-hidden="true" />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="saved-bills-title"
+        className="relative flex max-h-full min-h-0 w-full min-w-0 max-w-6xl flex-col overflow-hidden rounded-2xl border border-purple-100 bg-white shadow-2xl sm:rounded-3xl"
+      >
         
         {/* Header */}
-        <div className="px-6 py-4 bg-gradient-to-r from-purple-700 via-purple-800 to-indigo-800 text-white flex items-center justify-between flex-shrink-0 shadow-sm">
+        <div className="px-4 py-3 sm:px-6 sm:py-4 bg-gradient-to-r from-purple-700 via-purple-800 to-indigo-800 text-white flex items-center justify-between gap-3 flex-shrink-0 shadow-sm">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center border border-white/20">
+            <div className="w-10 h-10 shrink-0 rounded-2xl bg-white/10 hidden sm:flex items-center justify-center border border-white/20">
               <FileText className="w-5 h-5 text-purple-200" />
             </div>
             <div>
-              <h2 className="text-lg font-bold">Saved Bills Manager</h2>
+              <h2 id="saved-bills-title" className="text-lg font-bold">Saved Bills Manager</h2>
               <p className="text-xs text-purple-200">
                 View, edit, or delete existing bills. All modifications are logged to Bill History.
               </p>
@@ -106,8 +137,9 @@ export default function SavedBillsModal({ isOpen, onClose }) {
           </div>
           <button
             onClick={onClose}
-            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors text-white"
+            className="w-9 h-9 shrink-0 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors text-white"
             title="Close"
+            aria-label="Close Saved Bills Manager"
           >
             <X className="w-5 h-5" />
           </button>
@@ -115,17 +147,14 @@ export default function SavedBillsModal({ isOpen, onClose }) {
 
         {/* Search & Actions Bar */}
         <div className="p-4 border-b border-gray-100 bg-gray-50/70 flex items-center justify-between gap-3 flex-wrap flex-shrink-0">
-          <div className="relative flex-1 min-w-[260px] max-w-md">
+          <div className="relative w-full min-w-0 sm:flex-1 sm:max-w-md">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
               className="input pl-9 text-xs w-full bg-white shadow-sm"
               placeholder="Search by Bill No, customer name or phone..."
               value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => setSearch(e.target.value)}
             />
           </div>
 
@@ -144,8 +173,8 @@ export default function SavedBillsModal({ isOpen, onClose }) {
         </div>
 
         {/* Content Table */}
-        <div className="flex-1 overflow-y-auto">
-          {loading ? (
+        <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+          {loading && records.length === 0 ? (
             <div className="py-20 text-center">
               <div className="w-9 h-9 border-3 border-purple-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
               <p className="text-xs text-gray-500 font-medium">Loading saved bills...</p>
@@ -159,8 +188,8 @@ export default function SavedBillsModal({ isOpen, onClose }) {
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+            <div>
+              <table className="w-full min-w-[760px] text-left text-xs">
                 <thead>
                   <tr className="bg-gray-100/70 border-b border-gray-200 text-gray-600 font-bold uppercase text-[10px] tracking-wider">
                     <th className="py-3 px-4">Bill No & Date</th>
@@ -174,8 +203,7 @@ export default function SavedBillsModal({ isOpen, onClose }) {
                 </thead>
                 <tbody className="divide-y divide-gray-100 text-gray-700">
                   {records.map((bill) => {
-                    const items = Array.isArray(bill.items) ? bill.items : [];
-                    const itemsSummary = items.map(i => `${i.name || 'Item'} (x${i.quantity || 1})`).join(', ');
+                    const itemCount = Number(bill.itemCount ?? bill.items?.length ?? 0);
 
                     return (
                       <tr key={bill.id} className="hover:bg-purple-50/40 transition-colors">
@@ -207,10 +235,7 @@ export default function SavedBillsModal({ isOpen, onClose }) {
                         {/* Items */}
                         <td className="py-3.5 px-4 max-w-[200px]">
                           <div className="font-semibold text-gray-800">
-                            {items.length} item{items.length !== 1 ? 's' : ''}
-                          </div>
-                          <div className="text-[11px] text-gray-400 truncate" title={itemsSummary}>
-                            {itemsSummary || '—'}
+                            {itemCount} item{itemCount !== 1 ? 's' : ''}
                           </div>
                         </td>
 
@@ -270,11 +295,14 @@ export default function SavedBillsModal({ isOpen, onClose }) {
                             </a>
 
                             <button
-                              onClick={() => setEditingRecord(bill)}
+                              onClick={() => openBillEditor(bill.id)}
+                              disabled={loadingEdit !== null}
                               className="btn-icon text-amber-600 hover:text-amber-800 hover:bg-amber-50"
                               title="Edit Bill Details"
                             >
-                              <Edit2 className="w-4 h-4" />
+                              {loadingEdit === bill.id
+                                ? <RefreshCw className="w-4 h-4 animate-spin" />
+                                : <Edit2 className="w-4 h-4" />}
                             </button>
 
                             <button
@@ -326,8 +354,8 @@ export default function SavedBillsModal({ isOpen, onClose }) {
 
       {/* Mandatory Actor Delete Confirmation Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-60 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-rose-200">
+        <div className="absolute inset-0 z-10 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md max-h-full overflow-y-auto w-full shadow-2xl border border-rose-200">
             <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mb-4 mx-auto">
               <ShieldAlert className="w-6 h-6" />
             </div>
@@ -403,6 +431,7 @@ export default function SavedBillsModal({ isOpen, onClose }) {
           </div>
         </div>
       )}
-    </div>
+    </div>,
+    document.body
   );
 }

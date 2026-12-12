@@ -216,7 +216,9 @@ const canAccessOrEditOrder = async (req, orderId) => {
 // ── GET /api/tailoring-orders ──────────────────────────────────────────────
 router.get('/', protect, async (req, res, next) => {
   try {
-    const { search = '', status, customerId, page = 1, limit = 20 } = req.query;
+    const { search = '', status, customerId, page = 1, limit = 20, includeStatusCounts } = req.query;
+    const onProgress = `o.status IN ('On Progress', 'On progress', 'Submitted', 'Ready', 'In Progress')`;
+    const notStarted = `(o.status IN ('Not yet started', 'Draft', '') OR o.status IS NULL)`;
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const take = parseInt(limit);
     
@@ -236,9 +238,9 @@ router.get('/', protect, async (req, res, next) => {
     
     if (status) {
       if (status === 'On Progress' || status === 'On progress') {
-        whereClauses.push('(o.status = "On Progress" OR o.status = "On progress" OR o.status = "Submitted" OR o.status = "Ready" OR o.status = "In Progress")');
+        whereClauses.push(onProgress);
       } else if (status === 'Not yet started') {
-        whereClauses.push('(o.status = "Not yet started" OR o.status = "Draft" OR o.status IS NULL OR o.status = "")');
+        whereClauses.push(notStarted);
       } else {
         whereClauses.push('o.status = ?');
         params.push(status);
@@ -252,13 +254,20 @@ router.get('/', protect, async (req, res, next) => {
     
     let whereClause = whereClauses.length ? 'WHERE ' + whereClauses.join(' AND ') : '';
     
-    const [[{ total }]] = await db.query(`
-      SELECT COUNT(DISTINCT o.id) as total FROM TailoringOrder o
+    const includeCounts = includeStatusCounts === 'true';
+    const statusFields = includeCounts ? `,
+      COUNT(DISTINCT CASE WHEN ${notStarted} THEN o.id END) AS notStarted,
+      COUNT(DISTINCT CASE WHEN ${onProgress} THEN o.id END) AS onProgress,
+      COUNT(DISTINCT CASE WHEN o.status = 'Stitching Completed' THEN o.id END) AS stitchingCompleted,
+      COUNT(DISTINCT CASE WHEN o.status = 'Not yet Checked' THEN o.id END) AS notChecked,
+      COUNT(DISTINCT CASE WHEN o.status = 'Delivered' THEN o.id END) AS delivered` : '';
+    const countQuery = db.query(`
+      SELECT COUNT(DISTINCT o.id) AS total${statusFields} FROM TailoringOrder o
       LEFT JOIN Customer c ON o.customerId = c.customerId
       ${whereClause}
     `, params);
     
-    const [rows] = await db.query(`
+    const ordersQuery = db.query(`
       SELECT o.*,
              c.customerId as 'customer.customerId', c.name as 'customer.name', c.phone as 'customer.phone', c.address as 'customer.address',
              (SELECT COUNT(*) FROM TailoringOrderItem i WHERE i.orderId = o.id) as itemCount
@@ -268,6 +277,7 @@ router.get('/', protect, async (req, res, next) => {
       ORDER BY o.createdAt DESC
       LIMIT ? OFFSET ?
     `, [...params, take, skip]);
+    const [[[{ total, ...statusCounts }]], [rows]] = await Promise.all([countQuery, ordersQuery]);
     
     const hidePhone = !canViewCustomerPhone(req.user);
     const formattedOrders = rows.map(r => {
@@ -278,7 +288,7 @@ router.get('/', protect, async (req, res, next) => {
       return o;
     });
 
-    res.json({ orders: formattedOrders, total, page: parseInt(page), limit: take });
+    res.json({ orders: formattedOrders, total, page: parseInt(page), limit: take, ...(includeCounts ? { statusCounts } : {}) });
   } catch (err) { next(err); }
 });
 

@@ -1,7 +1,7 @@
 import api from './axios';
 
-export const getBillingRecords = (params) =>
-  api.get('/billing-records', { params });
+export const getBillingRecords = (params, signal) =>
+  api.get('/billing-records', { params, signal });
 
 export const getBillingRecordById = (id) =>
   api.get(`/billing-records/${id}`);

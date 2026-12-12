@@ -1,6 +1,6 @@
 import api from './axios';
 
-export const getEmployees = (params) => api.get('/employees', { params });
+export const getEmployees = (params, signal) => api.get('/employees', { params, signal });
 export const getTailors = () => api.get('/employees/tailors');
 export const getEmployee = (id) => api.get(`/employees/${id}`);
 
