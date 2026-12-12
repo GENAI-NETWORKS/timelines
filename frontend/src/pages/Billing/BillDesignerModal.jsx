@@ -18,6 +18,14 @@ import { getItemMeta } from '../Customer/components/ParticularRow';
 import toast from 'react-hot-toast';
 
 const HISTORY_KEY = 'timelines_billing_history';
+const THERMAL_FONT_FAMILY = 'Arial, Helvetica, sans-serif';
+
+function stripGeneratedOrderNote(item) {
+  if (item.barcode && item.note === `Order ${item.barcode}`) {
+    return { ...item, note: '' };
+  }
+  return item;
+}
 
 // ── Customer Select Dropdown Combobox ───────────────────────────────────────
 function CustomerSelectDropdown({
@@ -392,6 +400,7 @@ export default function BillDesignerModal({
         productId: it.productId || '',
         barcode: it.barcode || '',
         name: it.name || '',
+        note: stripGeneratedOrderNote(it).note || '',
         quantity: Number(it.quantity) || 1,
         price: Number(it.price) || 0,
       }));
@@ -610,7 +619,7 @@ export default function BillDesignerModal({
         productId: null,
         barcode: order.orderNo || '',
         name: displayName,
-        note: order.orderNo ? `Order ${order.orderNo}` : '',
+        note: '',
         quantity: qty,
         price: unitPrice,
       };
@@ -841,7 +850,7 @@ export default function BillDesignerModal({
     setBillNo(histBill.billNo);
     if (histBill.billTitle) setBillTitle(histBill.billTitle);
     setBillDate(histBill.date || new Date().toISOString().slice(0, 16));
-    setItems(histBill.items || []);
+    setItems((histBill.items || []).map(stripGeneratedOrderNote));
     setCustomerName(histBill.customerName || 'Walk-in Customer');
     setCustomerPhone(histBill.customerPhone || '');
     setCustomerAddress(histBill.customerAddress || '');
@@ -974,6 +983,7 @@ export default function BillDesignerModal({
           <meta charset="utf-8" />
           <title>Bill Receipt - ${billNo}</title>
           <style>
+            :root { --receipt-font-weight: ${isThermal ? 700 : 400}; }
             @page {
               size: ${isThermal ? '80mm auto' : isA5 ? 'A5 portrait' : 'A4 portrait'};
               margin: ${isThermal ? '0mm !important' : isA5 ? '6mm 8mm' : '8mm 12mm'};
@@ -983,7 +993,7 @@ export default function BillDesignerModal({
               margin: 0;
               padding: 0;
               color: #000000 !important;
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               -webkit-print-color-adjust: exact !important;
               print-color-adjust: exact !important;
             }
@@ -993,11 +1003,11 @@ export default function BillDesignerModal({
               height: auto !important;
               min-height: 0 !important;
               background: #fff;
-              font-family: ${isThermal ? `'Courier New', Courier, monospace` : `'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`};
+              font-family: ${isThermal ? THERMAL_FONT_FAMILY : `'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`};
               color: #000000 !important;
               font-size: ${isA4 ? '16px' : isA5 ? '15px' : '14px'};
-              font-weight: 400 !important;
-              line-height: ${isThermal ? '1.3' : '1.45'};
+              font-weight: var(--receipt-font-weight) !important;
+              line-height: ${isThermal ? '1.4' : '1.45'};
               width: 100%;
             }
             .bill-wrapper {
@@ -1009,8 +1019,8 @@ export default function BillDesignerModal({
             .text-center { text-align: center; }
             .text-right { text-align: right; }
             .text-left { text-align: left; }
-            .bold { font-weight: 400 !important; }
-            .extra-bold { font-weight: 400 !important; }
+            .bold { font-weight: var(--receipt-font-weight) !important; }
+            .extra-bold { font-weight: var(--receipt-font-weight) !important; }
             .uppercase { text-transform: uppercase; }
 
             .store-header {
@@ -1022,32 +1032,30 @@ export default function BillDesignerModal({
             }
             .store-name {
               font-size: ${isA4 ? '26px' : isA5 ? '22px' : '20px'};
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               letter-spacing: 0.5px;
               color: #000000 !important;
             }
             .store-sub {
               font-size: ${isA4 ? '15px' : isA5 ? '13.5px' : '12.5px'};
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               color: #000000 !important;
               margin-top: 1px;
             }
             .store-contact {
               font-size: ${isA4 ? '15px' : isA5 ? '13.5px' : '12.5px'};
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               color: #000000 !important;
               margin-top: 1px;
             }
 
-            .divider {
-              border: none;
-              border-top: 2px dashed #000000 !important;
-              margin: ${isA4 ? '8px 0' : '4px 0'};
+            .section-gap {
+              padding: ${isA4 ? '8px 0' : '4px 0'};
             }
 
             .bill-title {
               text-align: center;
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               font-size: ${isA4 ? '18px' : isA5 ? '16px' : '15px'};
               letter-spacing: 1.5px;
               margin: 3px 0;
@@ -1056,19 +1064,20 @@ export default function BillDesignerModal({
 
             .meta-grid {
               font-size: ${isA4 ? '15px' : isA5 ? '14px' : '13px'};
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               margin: ${isA4 ? '6px 0' : '4px 0'};
               color: #000000 !important;
             }
             .meta-row {
               display: flex;
               justify-content: space-between;
+              ${isThermal ? 'gap: 2px 8px; flex-wrap: wrap; overflow-wrap: anywhere;' : ''}
               margin-bottom: 2px;
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               color: #000000 !important;
             }
             .meta-row strong {
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               color: #000000 !important;
             }
 
@@ -1077,22 +1086,19 @@ export default function BillDesignerModal({
               border-collapse: collapse;
               margin: ${isA4 ? '8px 0' : '4px 0'};
               font-size: ${isA4 ? '15px' : isA5 ? '14px' : '13px'};
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               color: #000000 !important;
             }
             table.items-table th {
-              border-top: 2px dashed #000000 !important;
-              border-bottom: 2px dashed #000000 !important;
               padding: ${isA4 ? '6px 4px' : isA5 ? '5px 3px' : '4px 2px'};
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               color: #000000 !important;
             }
             table.items-table td {
               padding: ${isA4 ? '6px 4px' : isA5 ? '5px 3px' : '3px 2px'};
               vertical-align: top;
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               color: #000000 !important;
-              border-bottom: 1px dashed ${isThermal ? '#000000' : '#cccccc'};
             }
 
             .summary-row {
@@ -1100,17 +1106,15 @@ export default function BillDesignerModal({
               justify-content: space-between;
               font-size: ${isA4 ? '15px' : isA5 ? '14px' : '13px'};
               margin-bottom: 2px;
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               color: #000000 !important;
             }
             .grand-total-row {
               display: flex;
               justify-content: space-between;
               font-size: ${isA4 ? '22px' : isA5 ? '20px' : '18px'};
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               padding: ${isA4 ? '6px 0' : '4px 0'};
-              border-top: 2px dashed #000000 !important;
-              border-bottom: 2px dashed #000000 !important;
               margin: ${isA4 ? '6px 0' : '4px 0'};
               color: #000000 !important;
             }
@@ -1119,7 +1123,7 @@ export default function BillDesignerModal({
               display: flex;
               justify-content: space-between;
               font-size: ${isA4 ? '15px' : isA5 ? '14px' : '13px'};
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               color: #000000 !important;
               margin-bottom: 2px;
             }
@@ -1127,21 +1131,18 @@ export default function BillDesignerModal({
               display: flex;
               justify-content: space-between;
               font-size: ${isA4 ? '20px' : isA5 ? '18px' : '17px'};
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               padding: ${isA4 ? '6px 0' : '4px 0'};
-              border-top: 2px dashed #000000 !important;
-              border-bottom: 2px dashed #000000 !important;
               margin: ${isA4 ? '6px 0' : '4px 0'};
               color: #000000 !important;
             }
 
             .words-block {
               font-size: ${isA4 ? '14px' : isA5 ? '13px' : '12px'};
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               font-style: normal;
               margin: ${isA4 ? '6px 0' : '4px 0'};
               text-align: center;
-              border: 1.5px dashed #000000 !important;
               padding: 4px;
               color: #000000 !important;
             }
@@ -1150,7 +1151,7 @@ export default function BillDesignerModal({
               text-align: center;
               font-size: ${isA4 ? '14px' : isA5 ? '13px' : '12px'};
               color: #000000 !important;
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               margin-top: ${isA4 ? '8px' : '4px'};
               margin-bottom: 0 !important;
               padding-bottom: 0 !important;
@@ -1162,7 +1163,7 @@ export default function BillDesignerModal({
               display: flex;
               justify-content: space-between;
               font-size: 14px;
-              font-weight: 400 !important;
+              font-weight: var(--receipt-font-weight) !important;
               color: #000000 !important;
             }
 
@@ -1198,9 +1199,9 @@ export default function BillDesignerModal({
               </div>
             ` : ''}
 
-            <hr class="divider" />
+            <div class="section-gap" aria-hidden="true"></div>
             <div class="bill-title">${billTitle || 'RETAIL INVOICE / CASH BILL'}</div>
-            <hr class="divider" />
+            <div class="section-gap" aria-hidden="true"></div>
 
             <div class="meta-grid">
               <div class="meta-row">
@@ -1238,7 +1239,6 @@ export default function BillDesignerModal({
                     <td class="text-left">
                       <div class="bold">${it.name}</div>
                       ${it.note ? `<div style="font-size: ${isA4 ? '12px' : '11px'}; font-weight: 600; color: #333;">${it.note}</div>` : ''}
-                      ${it.barcode ? `<div style="font-size: ${isA4 ? '12px' : '11px'}; font-weight: 700; color: #000;">${it.barcode}</div>` : ''}
                     </td>
                     <td class="text-center">${it.quantity}</td>
                     <td class="text-right">${formatINR(it.price)}</td>
@@ -1248,7 +1248,7 @@ export default function BillDesignerModal({
               </tbody>
             </table>
 
-            <hr class="divider" />
+            <div class="section-gap" aria-hidden="true"></div>
 
             <!-- Summary Totals -->
             <div class="meta-row" style="font-size: ${isA4 ? '15px' : '13px'}; margin-bottom: 4px;">
@@ -1308,7 +1308,7 @@ export default function BillDesignerModal({
               </div>
             ` : ''}
 
-            <hr class="divider" />
+            <div class="section-gap" aria-hidden="true"></div>
             <div class="footer-notes">
               <p style="font-weight: 400; color: #000;">${footerNotes}</p>
               ${termsText ? `<p style="font-size: ${isA4 ? '12px' : '11px'}; font-weight: 400; margin-top: 2px; color: #000;">${termsText}</p>` : ''}
@@ -2011,11 +2011,6 @@ export default function BillDesignerModal({
                               value={it.note || ''}
                               onChange={(e) => handleUpdateItem(it.id, 'note', e.target.value)}
                             />
-                            {it.barcode && (
-                              <span className="font-mono text-[10px] text-gray-400 block">
-                                Code: {it.barcode}
-                              </span>
-                            )}
                           </td>
                           <td>
                             <div className="flex items-center justify-center gap-1">
@@ -2314,13 +2309,13 @@ export default function BillDesignerModal({
               <div
                 className={`bg-white border border-gray-300 shadow-md mx-auto p-4 transition-all font-normal [&_strong]:font-normal [&_th]:font-normal ${
                   paperSize === 'thermal'
-                    ? 'max-w-[360px] font-mono text-[13px] leading-snug text-gray-900'
+                    ? 'max-w-[360px] text-sm leading-snug text-black [&_*]:!font-bold [&_*]:!text-black'
                     : paperSize === 'a5'
                     ? 'max-w-[460px] text-sm text-gray-900'
                     : 'w-full text-sm text-gray-900'
                 }`}
                 style={{
-                  fontFamily: paperSize === 'thermal' ? "'Courier New', Courier, monospace" : 'inherit',
+                  fontFamily: paperSize === 'thermal' ? THERMAL_FONT_FAMILY : 'inherit',
                 }}
               >
                 {/* Store Header */}
@@ -2338,15 +2333,15 @@ export default function BillDesignerModal({
                   </div>
                 )}
 
-                <div className="border-t border-dashed border-gray-400 my-2" />
+                <div className="h-2" aria-hidden="true" />
                 <div className="text-center font-normal text-sm uppercase tracking-wider">
                   {billTitle || 'RETAIL CASH MEMO / BILL'}
                 </div>
-                <div className="border-t border-dashed border-gray-400 my-2" />
+                <div className="h-2" aria-hidden="true" />
 
                 {/* Metadata */}
                 <div className="space-y-1 text-xs">
-                  <div className="flex justify-between">
+                  <div className={`flex justify-between ${paperSize === 'thermal' ? 'flex-wrap gap-x-2' : ''}`}>
                     <span>Bill No: <strong>{billNo}</strong></span>
                     <span>Date: {formattedDateTime}</span>
                   </div>
@@ -2367,12 +2362,12 @@ export default function BillDesignerModal({
                   )}
                 </div>
 
-                <div className="border-t border-dashed border-gray-400 my-2" />
+                <div className="h-2" aria-hidden="true" />
 
                 {/* Items List */}
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="border-b border-dashed border-gray-400 text-gray-700">
+                    <tr className="text-gray-700">
                       <th className="text-left py-1 w-5">#</th>
                       <th className="text-left py-1">Item</th>
                       <th className="text-center py-1 w-8">Qty</th>
@@ -2380,7 +2375,7 @@ export default function BillDesignerModal({
                       <th className="text-right py-1 w-14">Total</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100">
+                  <tbody>
                     {items.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="text-center py-4 text-gray-400 italic">
@@ -2396,9 +2391,6 @@ export default function BillDesignerModal({
                             {it.note && (
                               <div className="text-[11px] text-gray-500 font-normal">{it.note}</div>
                             )}
-                            {it.barcode && (
-                              <div className="text-[11px] text-gray-400 font-normal">Code: {it.barcode}</div>
-                            )}
                           </td>
                           <td className="text-center align-top">{it.quantity}</td>
                           <td className="text-right align-top">{formatINR(it.price)}</td>
@@ -2411,7 +2403,7 @@ export default function BillDesignerModal({
                   </tbody>
                 </table>
 
-                <div className="border-t border-dashed border-gray-400 my-2" />
+                <div className="h-2" aria-hidden="true" />
 
                 {/* Subtotals & Calculations */}
                 <div className="space-y-1 text-xs">
@@ -2463,7 +2455,7 @@ export default function BillDesignerModal({
                       <span>ADVANCE PAID (-):</span>
                       <span>- ₹ {formatINR(advanceAmountNum)}</span>
                     </div>
-                    <div className="border-t-2 border-b-2 border-dashed border-gray-900 my-2 py-1.5 flex justify-between text-base font-normal text-blue-900 bg-blue-50/50 px-2 rounded">
+                    <div className="my-2 py-1.5 flex justify-between text-base font-normal text-blue-900 bg-blue-50/50 px-2 rounded">
                       <span>BALANCE DUE / PAYABLE:</span>
                       <span>₹ {formatINR(balanceAmount)}</span>
                     </div>
@@ -2471,7 +2463,7 @@ export default function BillDesignerModal({
                 )}
 
                 {advanceAmountNum === 0 && (
-                  <div className="border-t-2 border-b-2 border-dashed border-gray-900 my-2 py-1.5 flex justify-between text-base font-normal text-gray-900">
+                  <div className="my-2 py-1.5 flex justify-between text-base font-normal text-gray-900">
                     <span>NET PAYABLE:</span>
                     <span>₹ {formatINR(grandTotal)}</span>
                   </div>
@@ -2484,7 +2476,7 @@ export default function BillDesignerModal({
                   </div>
                 )}
 
-                <div className="border-t border-dashed border-gray-400 my-2" />
+                <div className="h-2" aria-hidden="true" />
 
                 {/* Footer notes */}
                 <div className="text-center text-xs text-gray-500 space-y-1">

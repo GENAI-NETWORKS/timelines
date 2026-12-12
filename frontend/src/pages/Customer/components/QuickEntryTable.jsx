@@ -897,6 +897,7 @@ export default function QuickEntryTable({ orderId, order, customer, items = [], 
       {printTarget && (
         <ItemPrintModal
           item={printTarget.item}
+          items={items}
           rowIndex={printTarget.rowIndex}
           order={order}
           customer={customer}

@@ -17,6 +17,8 @@ import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 
+const ORDER_COLUMNS = ['Order No', 'Bag No', 'Customer', 'Order Date', 'Delivery Date', 'Items', 'Status', 'Assigned To', 'Actions'];
+
 // ── Status Config & Normalizer ───────────────────────────────────────────────
 const normalizeStatus = (s) => {
   if (!s) return 'Not yet started';
@@ -343,7 +345,7 @@ export default function CustomerOrderList() {
           <table className="w-full text-sm">
             <thead className="bg-surface-elevated border-b border-surface-border">
               <tr>
-                {['Order No', 'Customer', 'Order Date', 'Delivery Date', 'Items', 'Status', 'Assigned To', 'Actions'].map(h => (
+                {ORDER_COLUMNS.map(h => (
                   <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">{h}</th>
                 ))}
               </tr>
@@ -351,14 +353,14 @@ export default function CustomerOrderList() {
             <tbody className="divide-y divide-gray-100">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center">
+                  <td colSpan={ORDER_COLUMNS.length} className="px-4 py-10 text-center">
                     <Loader className="w-6 h-6 text-brand-400 animate-spin mx-auto mb-2" />
                     <span className="text-xs text-gray-400">Loading customer orders…</span>
                   </td>
                 </tr>
               ) : orders.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-gray-500 text-sm">
+                  <td colSpan={ORDER_COLUMNS.length} className="px-4 py-10 text-center text-gray-500 text-sm">
                     No orders found.
                   </td>
                 </tr>
@@ -372,6 +374,8 @@ export default function CustomerOrderList() {
                        onSave={handleOrderNoChange}
                     />
                   </td>
+
+                  <td className="px-4 py-3 text-gray-600">{o.bagNo || '—'}</td>
 
                   {/* Customer */}
                   <td className="px-4 py-3">

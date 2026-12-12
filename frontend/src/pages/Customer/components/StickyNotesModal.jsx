@@ -3,9 +3,17 @@ import { createPortal } from 'react-dom';
 import { X, Plus, Printer, Trash2 } from 'lucide-react';
 import { getTailoringOrders } from '../../../api/tailoringOrders';
 
+const blankNote = { customer: '', deliveryDate: '', bagNo: '', text: '' };
+
+function formatCustomer(order) {
+  const name = order.customer?.name || '';
+  const id = order.customer?.customerId || order.customerId;
+  return [name, id && `(ID: ${id})`].filter(Boolean).join(' ');
+}
+
 export default function StickyNotesModal({ onClose }) {
   const [notes, setNotes] = useState([
-    { id: Date.now(), customerName: '', customerId: '', deliveryDate: '', text: '' }
+    { id: Date.now(), ...blankNote }
   ]);
   const [orders, setOrders] = useState([]);
   const [isPrinting, setIsPrinting] = useState(false);
@@ -16,7 +24,7 @@ export default function StickyNotesModal({ onClose }) {
   }, []);
 
   const handleAdd = () => {
-    setNotes([...notes, { id: Date.now(), customerName: '', customerId: '', deliveryDate: '', text: '' }]);
+    setNotes([...notes, { id: Date.now(), ...blankNote }]);
   };
 
   const handleRemove = (id) => {
@@ -34,9 +42,9 @@ export default function StickyNotesModal({ onClose }) {
         if (n.id !== id) return n;
         return {
           ...n,
-          customerName: order.customer?.name || '',
-          customerId: order.customer?.customerId || order.customerId || '',
-          deliveryDate: order.deliveryDate ? new Date(order.deliveryDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : n.deliveryDate
+          customer: formatCustomer(order),
+          deliveryDate: order.deliveryDate ? new Date(order.deliveryDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '',
+          bagNo: order.bagNo ?? '',
         };
       }));
     }
@@ -72,8 +80,7 @@ export default function StickyNotesModal({ onClose }) {
         
         <div className="p-4 space-y-4">
           <p className="text-sm text-gray-500">
-            Fill out the sticky notes below. You can select an existing customer from the dropdown to auto-fill, or type manually.
-            When you click Print, they will be arranged in a grid of 4x4 inch boxes.
+            Select a recent order to fill in the customer, delivery date, and bag number, or enter them manually.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -90,7 +97,7 @@ export default function StickyNotesModal({ onClose }) {
                 
                 <div className="space-y-3">
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">Select Customer (Optional)</label>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Select Order (Optional)</label>
                     <select 
                       className="input py-1.5 text-sm" 
                       onChange={(e) => handleCustomerSelect(note.id, e.target.value)}
@@ -98,21 +105,22 @@ export default function StickyNotesModal({ onClose }) {
                     >
                       <option value="" disabled>-- Select to auto-fill --</option>
                       {orders.map(o => (
-                        <option key={o.id} value={o.id}>{o.customer?.name} (ID: {o.customer?.customerId || o.customerId})</option>
+                        <option key={o.id} value={o.id}>{[formatCustomer(o), o.orderNo].filter(Boolean).join(' · ')}</option>
                       ))}
                     </select>
                   </div>
 
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Customer Name with ID</label>
+                    <input
+                      className="input py-1.5 text-sm"
+                      value={note.customer}
+                      onChange={(e) => updateNote(note.id, 'customer', e.target.value)}
+                      placeholder="Customer name (ID)"
+                    />
+                  </div>
+
                   <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">Customer Name / ID</label>
-                      <input 
-                        className="input py-1.5 text-sm" 
-                        value={note.customerName + (note.customerId ? ` (${note.customerId})` : '')}
-                        onChange={(e) => updateNote(note.id, 'customerName', e.target.value)}
-                        placeholder="Name..."
-                      />
-                    </div>
                     <div>
                       <label className="block text-xs font-medium text-gray-600 mb-1">Delivery Date</label>
                       <input 
@@ -120,6 +128,14 @@ export default function StickyNotesModal({ onClose }) {
                         value={note.deliveryDate}
                         onChange={(e) => updateNote(note.id, 'deliveryDate', e.target.value)}
                         placeholder="e.g. 15 Sep 2026"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">Bag No.</label>
+                      <input
+                        className="input py-1.5 text-sm"
+                        value={note.bagNo}
+                        onChange={(e) => updateNote(note.id, 'bagNo', e.target.value)}
                       />
                     </div>
                   </div>
@@ -147,13 +163,14 @@ export default function StickyNotesModal({ onClose }) {
             {notes.map(note => (
               <div key={note.id} className="sticky-note-box flex flex-col">
                 <div className="font-bold text-lg border-b border-black pb-1 mb-2 whitespace-pre-wrap">
-                  {note.customerName || ''}{note.customerId && ` (ID: ${note.customerId})`}
+                  {note.customer}
                 </div>
                 <div className="text-md font-semibold mb-3">
-                  Delivery: {note.deliveryDate || ''}
+                  <div>Delivery Date: {note.deliveryDate}</div>
+                  <div>Bag No.: {note.bagNo}</div>
                 </div>
                 <div className="flex-1 border border-dashed border-gray-400 p-2 text-sm whitespace-pre-wrap bg-yellow-50/50">
-                  {note.text || 'No notes added.'}
+                  {note.text}
                 </div>
               </div>
             ))}

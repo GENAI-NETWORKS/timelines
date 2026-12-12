@@ -253,9 +253,6 @@ export default function PublicBillView() {
                     <td className="py-3 text-gray-400 font-mono text-xs">{idx + 1}</td>
                     <td className="py-3 font-medium text-gray-900">
                       <div>{it.name}</div>
-                      {it.barcode && (
-                        <span className="text-[10px] text-gray-400 font-mono">Code: {it.barcode}</span>
-                      )}
                     </td>
                     <td className="py-3 text-center text-gray-800 font-semibold">{it.quantity}</td>
                     <td className="py-3 text-right text-gray-600 font-mono">₹ {formatINR(it.price)}</td>

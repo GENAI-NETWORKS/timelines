@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as fabric from 'fabric';
-import { Pen, Eraser, Square, Circle, Type, Trash2, Download, Save, RotateCcw, Minus, MoveRight, Loader, ZoomIn, ZoomOut, Maximize, Camera, Image as ImageIcon } from 'lucide-react';
+import { Pen, Eraser, Square, Circle, Type, Trash2, Download, Save, RotateCcw, Minus, MoveRight, Loader, ZoomIn, ZoomOut, Maximize, Camera, Crop, Image as ImageIcon } from 'lucide-react';
 import toast from 'react-hot-toast';
 import DesignLibraryPicker from './DesignLibraryPicker';
 import CameraCapture from './CameraCapture';
+import PhotoCropModal from './PhotoCropModal';
 
 const COLORS = ['#000000', '#be4bf4', '#f43f5e', '#2563eb', '#059669', '#d97706', '#ea580c', '#64748b', '#1e1e2e'];
 const SIZES = [2, 4, 6, 10, 16];
@@ -45,6 +46,7 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
   const isDrawing = useRef(false);
   const startPt = useRef(null);
   const activeObj = useRef(null);
+  const cropUndo = useRef(null);
 
   const isMobileCanvas = width < 640;
   const [tool, setTool] = useState('pen');
@@ -55,6 +57,7 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
   
   const [showLibrary, setShowLibrary] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
+  const [cropPhoto, setCropPhoto] = useState(null);
 
   const loadFabricImage = (url) => {
     const isLocalOrData = url.startsWith('data:') || url.startsWith('blob:');
@@ -105,7 +108,12 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
       cvs.zoomToPoint({ x: opt.e.offsetX, y: opt.e.offsetY }, z);
       opt.e.preventDefault(); opt.e.stopPropagation();
     });
-    cvs.on('object:added', () => setHasContent(true));
+    cvs.on('object:added', () => {
+      cropUndo.current = null;
+      setHasContent(true);
+    });
+    cvs.on('object:modified', () => { cropUndo.current = null; });
+    cvs.on('object:removed', () => { cropUndo.current = null; });
 
     // Double-click on an object → instantly switch to Select mode and select it
     cvs.on('mouse:dblclick', (opt) => {
@@ -278,7 +286,54 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
     });
   }, [tool, color, size, ready]);
 
-  const undo = () => { const cvs = fabricRef.current; if (!cvs) return; const o = cvs.getObjects(); if (o.length) { cvs.remove(o[o.length - 1]); cvs.renderAll(); } };
+  const openCrop = () => {
+    const photo = fabricRef.current?.getActiveObject();
+    if (!(photo instanceof fabric.FabricImage)) {
+      setTool('select');
+      toast('Select a photo on the canvas, then click Crop Photo.');
+      return;
+    }
+    setCropPhoto(photo);
+  };
+
+  const applyCrop = (area) => {
+    const cvs = fabricRef.current;
+    const photo = cropPhoto;
+    setCropPhoto(null);
+    if (!cvs?.getObjects().includes(photo)) return;
+
+    const { cropX, cropY, width, height, scaleX, scaleY, left, top } = photo;
+    const center = photo.getCenterPoint();
+    const zoom = 1 / Math.max(area.width, area.height);
+    cropUndo.current = { photo, original: { cropX, cropY, width, height, scaleX, scaleY, left, top } };
+    photo.set({
+      cropX: cropX + area.x * width,
+      cropY: cropY + area.y * height,
+      width: width * area.width,
+      height: height * area.height,
+      scaleX: scaleX * zoom,
+      scaleY: scaleY * zoom,
+      dirty: true,
+    });
+    photo.setPositionByOrigin(center, 'center', 'center');
+    photo.setCoords();
+    cvs.requestRenderAll();
+  };
+
+  const undo = () => {
+    const cvs = fabricRef.current;
+    if (!cvs) return;
+    if (cropUndo.current) {
+      const { photo, original } = cropUndo.current;
+      cropUndo.current = null;
+      photo.set({ ...original, dirty: true });
+      photo.setCoords();
+    } else {
+      const lastObject = cvs.getObjects().at(-1);
+      if (lastObject) cvs.remove(lastObject);
+    }
+    cvs.requestRenderAll();
+  };
   const clear = () => { const cvs = fabricRef.current; if (!cvs) return; cvs.clear(); cvs.backgroundColor = '#ffffff'; cvs.renderAll(); setHasContent(false); };
   const zoom = (d) => { const cvs = fabricRef.current; if (!cvs) return; const z = Math.min(10, Math.max(0.2, cvs.getZoom() * d)); cvs.zoomToPoint({ x: width / 2, y: height / 2 }, z); };
   const reset = () => { const cvs = fabricRef.current; if (!cvs) return; cvs.setZoom(1); cvs.viewportTransform[4] = 0; cvs.viewportTransform[5] = 0; cvs.requestRenderAll(); };
@@ -376,6 +431,9 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
         <button onClick={() => setShowCamera(true)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 transition-colors border border-emerald-200 shadow-sm">
           <Camera className="w-3.5 h-3.5" /> Camera
         </button>
+        <button type="button" onClick={openCrop} className="btn-secondary flex items-center gap-1.5 px-2.5 py-1.5 text-xs">
+          <Crop className="w-3.5 h-3.5" /> Crop Photo
+        </button>
         <div className="flex gap-0.5 ml-auto">
           <button onClick={() => zoom(1.3)} className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:bg-surface-elevated" title="Zoom In"><ZoomIn className="w-3 h-3" /></button>
           <button onClick={reset} className="w-7 h-7 rounded-md flex items-center justify-center text-gray-400 hover:bg-surface-elevated" title="Reset"><Maximize className="w-3 h-3" /></button>
@@ -457,6 +515,7 @@ export default function InlineCanvas({ width = 460, height = 280, initialJSON, o
       </div>
 
       {/* Modals */}
+      {cropPhoto && <PhotoCropModal photo={cropPhoto} onApply={applyCrop} onClose={() => setCropPhoto(null)} />}
       {showLibrary && (
         <DesignLibraryPicker
           itemType={itemType}

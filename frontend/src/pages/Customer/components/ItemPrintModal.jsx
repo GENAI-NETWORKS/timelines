@@ -29,11 +29,7 @@ function fmtDate(d) {
   }
 }
 
-export default function ItemPrintModal({ item, rowIndex = 0, order, customer, measOrder = [], onClose }) {
-  const [paperSize, setPaperSize] = useState('thermal'); // 'thermal' | 'a5' | 'a4'
-
-  if (!item) return null;
-
+function getSlipItem(item, order) {
   const baseMeta = getItemMeta(item.itemType);
   const customCfg = item.customConfig || item.details?.customConfig;
   const meta = customCfg ? { ...baseMeta, ...customCfg } : baseMeta;
@@ -42,16 +38,18 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
   const subs = Array.isArray(item.subItems) && item.subItems.length > 0 ? item.subItems : [details];
   const qty = Number(item.quantity) || subs.length || 1;
   const bagDisplay = [order?.bagNo || details.bagNo, order?.bagName || details.bagColour].filter(Boolean).join(' · ');
+  return { meta, itemName, subs, qty, bagDisplay };
+}
 
-  const measList = measOrder.length > 0 ? measOrder : [
+const DEFAULT_MEASUREMENTS = [
     { key: 'SL', label: 'SL' }, { key: 'SA', label: 'SA' }, { key: 'ARM', label: 'ARM' },
     { key: 'BACK_L', label: 'Back L' }, { key: 'HIP', label: 'HIP' }, { key: 'PAKKA', label: 'Pakka' },
     { key: 'SHOULDER', label: 'Shoulder' }, { key: 'BACKNECK', label: 'Back Neck' }, { key: 'CHEST', label: 'Chest' },
     { key: 'FRONT_NECK', label: 'Front Neck' }, { key: 'FRONT_LEN', label: 'Front Len' },
     { key: 'SEAT', label: 'Seat' }, { key: 'OPEN', label: 'Open' }, { key: 'UPPER_CHEST', label: 'Upper Chest' },
-  ];
+];
 
-  const getSubImages = (sub) => [
+const getSubImages = (sub) => [
     { label: 'Ref', url: sub.referenceImageUrl },
     { label: 'Meas', url: sub.measurementBlouseImageUrl },
     { label: 'Sample', url: sub.sampleBlouseImageUrl },
@@ -63,18 +61,8 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
     { label: 'Sleeve Ref', url: sub.sleeveDesignImageUrl },
   ].filter((x) => x.url);
 
-  const handlePrint = (includeDetails) => {
-    const printWin = window.open('', '_blank', 'width=850,height=950');
-    if (!printWin) {
-      toast.error('Please allow popups to print the item slip');
-      return;
-    }
-
-    const isThermal = paperSize === 'thermal';
-    const isA5 = paperSize === 'a5';
-    const isA4 = paperSize === 'a4';
-
-    const subHtml = includeDetails ? subs.map((sub, sIdx) => {
+function renderItemDetails({ subs, meta }, measList) {
+  return subs.map((sub, sIdx) => {
       const hasNotes = sub.notes || sub.description;
 
       const measCells = measList.filter((m) => {
@@ -144,14 +132,65 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
           ` : ''}
         </div>
       `;
-    }).join('<hr class="divider" />') : '';
+  }).join('<hr class="divider" />');
+}
+
+function renderSlip(item, rowIndex, order, customer, measList, mode) {
+  const slip = getSlipItem(item, order);
+  const fields = [
+    ['Order No', order?.orderNo],
+    ['Bag No', slip.bagDisplay],
+    ['Order Date', fmtDate(order?.orderDate)],
+    ['Delivery Date', fmtDate(order?.deliveryDate)],
+    ['Customer', customer?.name],
+  ];
+  const metadata = fields
+    .filter(([, value]) => mode === 'all' || value)
+    .map(([label, value]) => `<div class="meta-row"><span>${label}: <strong>${esc(value || '—')}</strong></span></div>`)
+    .join('');
+
+  return `
+    <section class="${mode === 'all' ? 'cutout-slip' : ''}">
+      <div class="meta-grid">${metadata}</div>
+      <div class="item-head">
+        <span>#${rowIndex + 1} ${esc(slip.itemName)}</span>
+        <span>Qty: ${slip.qty}</span>
+      </div>
+      ${mode !== 'slip' ? renderItemDetails(slip, measList) : ''}
+      ${mode !== 'slip' && order?.notes ? `<div class="row"><strong>Order Notes:</strong> ${esc(order.notes)}</div>` : ''}
+    </section>
+  `;
+}
+
+export default function ItemPrintModal({ item, rowIndex = 0, items = [], order, customer, measOrder = [], onClose }) {
+  const [paperSize, setPaperSize] = useState('thermal');
+
+  if (!item) return null;
+
+  const { itemName, qty, bagDisplay } = getSlipItem(item, order);
+  const measList = measOrder.length ? measOrder : DEFAULT_MEASUREMENTS;
+
+  const handlePrint = (mode) => {
+    const printWin = window.open('', '_blank', 'width=850,height=950');
+    if (!printWin) {
+      toast.error('Please allow popups to print item slips');
+      return;
+    }
+
+    const isThermal = paperSize === 'thermal';
+    const isA5 = paperSize === 'a5';
+    const isA4 = paperSize === 'a4';
+    const slips = mode === 'all'
+      ? items.map((orderItem, index) => renderSlip(index === rowIndex ? item : orderItem, index, order, customer, measList, mode)).join('')
+      : renderSlip(item, rowIndex, order, customer, measList, mode);
+    const title = mode === 'all' ? 'All Item Slips' : `${mode === 'details' ? 'Item Details' : 'Item Slip'} - ${esc(itemName)}`;
 
     const html = `
       <!DOCTYPE html>
       <html>
         <head>
           <meta charset="utf-8" />
-          <title>${includeDetails ? 'Item Details' : 'Item Slip'} - ${esc(itemName)}</title>
+          <title>${title}</title>
           <style>
             @page {
               size: ${isThermal ? '80mm auto' : isA5 ? 'A5 portrait' : 'A4 portrait'};
@@ -184,6 +223,19 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
               max-width: ${isThermal ? '74mm' : '100%'};
               margin: 0 auto;
               padding: 0 !important;
+            }
+            .cutout-slip {
+              border: 1px dashed #000;
+              padding: 3mm;
+              margin-bottom: 3mm;
+              break-inside: avoid;
+              overflow-wrap: anywhere;
+            }
+            .cutout-slip .meta-grid {
+              break-after: avoid;
+            }
+            .cutout-slip .item-head {
+              break-after: avoid;
             }
             .store-header {
               text-align: center;
@@ -317,21 +369,7 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
           </style>
         </head>
         <body>
-          <div class="bill-wrapper">
-            <div class="meta-grid">
-              ${order?.orderNo ? `<div class="meta-row"><span>Order No: <strong>${esc(order.orderNo)}</strong></span></div>` : ''}
-              ${bagDisplay ? `<div class="meta-row"><span>Bag No: <strong>${esc(bagDisplay)}</strong></span></div>` : ''}
-              ${order?.orderDate ? `<div class="meta-row"><span>Order Date: <strong>${esc(fmtDate(order.orderDate))}</strong></span></div>` : ''}
-              ${order?.deliveryDate ? `<div class="meta-row"><span>Delivery Date: <strong>${esc(fmtDate(order.deliveryDate))}</strong></span></div>` : ''}
-              ${customer?.name ? `<div class="meta-row"><span>Customer: <strong>${esc(customer.name)}</strong></span></div>` : ''}
-            </div>
-            <div class="item-head">
-              <span>#${rowIndex + 1} ${esc(itemName)}</span>
-              <span>Qty: ${qty}</span>
-            </div>
-            ${subHtml}
-            ${includeDetails && order?.notes ? `<div class="row"><strong>Order Notes:</strong> ${esc(order.notes)}</div>` : ''}
-          </div>
+          <div class="bill-wrapper">${slips}</div>
           <script>
             window.onload = function() {
               setTimeout(function() {
@@ -394,18 +432,27 @@ export default function ItemPrintModal({ item, rowIndex = 0, order, customer, me
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => handlePrint(false)}
+              onClick={() => handlePrint('slip')}
               className="btn-sm btn-secondary flex items-center gap-1.5"
             >
               <Printer className="w-4 h-4" /> Print Slip
             </button>
             <button
               type="button"
-              onClick={() => handlePrint(true)}
+              onClick={() => handlePrint('details')}
               className="btn-sm btn-primary shadow-md flex items-center gap-1.5"
             >
               <Printer className="w-4 h-4" /> Print Full Item Details
             </button>
+            {items.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handlePrint('all')}
+                className="btn-sm btn-secondary flex items-center gap-1.5"
+              >
+                <Printer className="w-4 h-4" /> Print All Item Slips
+              </button>
+            )}
           </div>
         </div>
 
