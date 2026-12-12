@@ -192,17 +192,13 @@ router.get('/history', protect, requireBillingAccess, async (req, res, next) => 
     const skip  = (parseInt(page) - 1) * parseInt(limit);
     const take  = parseInt(limit);
 
-    const [[{ total }]] = await db.query(
-      `SELECT COUNT(*) as total FROM BillHistory ${where}`,
-      params
-    );
-
-    const [rows] = await db.query(
-      `SELECT * FROM BillHistory ${where} ORDER BY createdAt DESC LIMIT ? OFFSET ?`,
-      [...params, take, skip]
-    );
-
-    const [[stats]] = await db.query(`
+    const rowsQuery = db.query(`
+      SELECT id, billNo, action, performedBy, customerName, grandTotal, advanceAmount,
+             summary, createdAt, (previousData IS NOT NULL) AS hasPreviousData
+      FROM BillHistory ${where}
+      ORDER BY createdAt DESC LIMIT ? OFFSET ?
+    `, [...params, take, skip]);
+    const statsQuery = db.query(`
       SELECT
         COUNT(*) AS totalLogs,
         SUM(CASE WHEN action = 'CREATED' THEN 1 ELSE 0 END) AS totalCreated,
@@ -210,15 +206,32 @@ router.get('/history', protect, requireBillingAccess, async (req, res, next) => 
         SUM(CASE WHEN action = 'DELETED' THEN 1 ELSE 0 END) AS totalDeleted
       FROM BillHistory ${where}
     `, params);
+    const [[rows], [[stats]]] = await Promise.all([rowsQuery, statsQuery]);
 
     const logs = rows.map(r => ({
       ...r,
-      previousData: typeof r.previousData === 'string' ? JSON.parse(r.previousData) : r.previousData,
-      newData: typeof r.newData === 'string' ? JSON.parse(r.newData) : r.newData,
+      hasPreviousData: Boolean(r.hasPreviousData),
       createdAt: fmtIST(r.createdAt),
     }));
 
-    res.json({ logs, total, page: parseInt(page), limit: take, stats });
+    res.json({ logs, total: stats.totalLogs, page: parseInt(page), limit: take, stats });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/history/:id', protect, requireBillingAccess, async (req, res, next) => {
+  try {
+    const [[log]] = await db.execute(
+      'SELECT id, billNo, previousData, newData FROM BillHistory WHERE id = ?',
+      [req.params.id]
+    );
+    if (!log) return res.status(404).json({ message: 'Bill history entry not found.' });
+    res.json({
+      ...log,
+      previousData: typeof log.previousData === 'string' ? JSON.parse(log.previousData) : log.previousData,
+      newData: typeof log.newData === 'string' ? JSON.parse(log.newData) : log.newData,
+    });
   } catch (err) {
     next(err);
   }

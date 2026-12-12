@@ -1,11 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import {
   History, Search, Filter, Calendar, User, FileText,
   RefreshCw, TrendingUp, CheckCircle2, Edit2, Trash2,
   Eye, ArrowLeft, IndianRupee, Layers, ExternalLink, Printer,
   ChevronDown, ChevronUp, AlertCircle
 } from 'lucide-react';
-import { getBillHistory, getBillingRecordByBillNo } from '../../api/billingRecords';
+import { getBillHistory, getBillHistoryEntry, getBillingRecordByBillNo } from '../../api/billingRecords';
 import { formatINR } from './billUtils';
 import Pagination from '../../components/UI/Pagination';
 import Modal from '../../components/UI/Modal';
@@ -69,45 +69,74 @@ export default function BillHistory() {
   const [stats, setStats] = useState({});
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [page, setPage] = useState(1);
 
   // Filters
   const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
   const [action, setAction] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
   // Modals
   const [viewChangesLog, setViewChangesLog] = useState(null);
+  const [loadingChangesId, setLoadingChangesId] = useState(null);
   const [activeBillModal, setActiveBillModal] = useState(null);
   const [fetchingBill, setFetchingBill] = useState(false);
 
   const LIMIT = 20;
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await getBillHistory({
-        search,
-        action,
-        dateFrom,
-        dateTo,
-        page,
-        limit: LIMIT,
-      });
-      setLogs(res.data.logs || []);
-      setTotal(res.data.total || 0);
-      setStats(res.data.stats || {});
-    } catch (err) {
-      toast.error('Failed to load bill history');
-    } finally {
-      setLoading(false);
-    }
-  }, [search, action, dateFrom, dateTo, page]);
+  const loadData = () => setRevision(value => value + 1);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (query === search.trim()) return;
+    const timer = setTimeout(() => {
+      setQuery(search.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search, query]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadFailed(false);
+    getBillHistory({ search: query, action, dateFrom, dateTo, page, limit: LIMIT }, controller.signal)
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        setLogs(data.logs || []);
+        setTotal(data.total || 0);
+        setStats(data.stats || {});
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setLoadFailed(true);
+          toast.error('Failed to load bill history');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [query, action, dateFrom, dateTo, page, revision]);
+
+  const openChanges = async (log) => {
+    if (log.previousData) {
+      setViewChangesLog(log);
+      return;
+    }
+    setLoadingChangesId(log.id);
+    try {
+      const { data } = await getBillHistoryEntry(log.id);
+      setViewChangesLog({ ...log, ...data });
+    } catch {
+      toast.error('Failed to load bill history details');
+    } finally {
+      setLoadingChangesId(null);
+    }
+  };
 
   // Open Bill Designer directly from a history entry
   const handleOpenBill = async (billNo, isEdit = true) => {
@@ -128,6 +157,7 @@ export default function BillHistory() {
 
   const clearFilters = () => {
     setSearch('');
+    setQuery('');
     setAction('');
     setDateFrom('');
     setDateTo('');
@@ -206,7 +236,7 @@ export default function BillHistory() {
               type="text"
               placeholder="Search by Bill No, customer, editor name, or action…"
               value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              onChange={(e) => setSearch(e.target.value)}
               className="input pl-9 text-xs"
             />
           </div>
@@ -275,7 +305,7 @@ export default function BillHistory() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {loading ? (
+              {loading && logs.length === 0 ? (
                 <tr>
                   <td colSpan="8" className="py-12 text-center text-gray-400">
                     <div className="flex flex-col items-center justify-center gap-2">
@@ -288,9 +318,9 @@ export default function BillHistory() {
                 <tr>
                   <td colSpan="8" className="py-12 text-center text-gray-400">
                     <History className="w-8 h-8 text-gray-300 mx-auto mb-2" />
-                    <p className="font-semibold text-gray-600">No history records found</p>
+                    <p className="font-semibold text-gray-600">{loadFailed ? 'Could not load bill history' : 'No history records found'}</p>
                     <p className="text-xs text-gray-400 mt-1">
-                      {hasFilters ? 'Try adjusting your filters.' : 'Bill creations and edits will appear here automatically.'}
+                      {loadFailed ? 'Click Refresh to try again.' : hasFilters ? 'Try adjusting your filters.' : 'Bill creations and edits will appear here automatically.'}
                     </p>
                   </td>
                 </tr>
@@ -378,13 +408,16 @@ export default function BillHistory() {
                           </button>
                         )}
 
-                        {log.previousData && (
+                        {(log.hasPreviousData || log.previousData) && (
                           <button
-                            onClick={() => setViewChangesLog(log)}
+                            onClick={() => openChanges(log)}
+                            disabled={loadingChangesId !== null}
                             className="btn-icon text-blue-600 hover:text-blue-700 hover:bg-blue-50"
                             title="Compare Changes (Before vs After)"
                           >
-                            <Eye className="w-4 h-4" />
+                            {loadingChangesId === log.id
+                              ? <RefreshCw className="w-4 h-4 animate-spin" />
+                              : <Eye className="w-4 h-4" />}
                           </button>
                         )}
                       </div>

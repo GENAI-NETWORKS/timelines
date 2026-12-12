@@ -32,5 +32,8 @@ export const deleteBillingRecord = (id, deletedBy) =>
     params: { deletedBy },
   });
 
-export const getBillHistory = (params) =>
-  api.get('/billing-records/history', { params });
+export const getBillHistory = (params, signal) =>
+  api.get('/billing-records/history', { params, signal, timeout: 15000 });
+
+export const getBillHistoryEntry = (id) =>
+  api.get(`/billing-records/history/${encodeURIComponent(id)}`, { timeout: 30000 });
