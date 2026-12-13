@@ -149,17 +149,31 @@ function renderSlip(item, rowIndex, order, customer, measList, mode) {
     .map(([label, value]) => `<div class="meta-row"><span>${label}: <strong>${esc(value || '—')}</strong></span></div>`)
     .join('');
 
+  const itemNotes = mode === 'all' ? slip.subs.map(({ notes, description }) => `
+    ${notes ? `<div class="row"><strong>Notes:</strong> ${esc(notes)}</div>` : ''}
+    ${description && description !== notes ? `<div class="row"><strong>Description:</strong> ${esc(description)}</div>` : ''}
+  `).join('') : '';
+
   return `
     <section class="${mode === 'all' ? 'cutout-slip' : ''}">
       <div class="meta-grid">${metadata}</div>
       <div class="item-head">
-        <span>#${rowIndex + 1} ${esc(slip.itemName)}</span>
-        <span>Qty: ${slip.qty}</span>
+        <span>${mode === 'all' ? '' : `#${rowIndex + 1} `}${esc(slip.itemName)}</span>
+        ${mode === 'all' ? '' : `<span>Qty: ${slip.qty}</span>`}
       </div>
-      ${mode !== 'slip' ? renderItemDetails(slip, measList) : ''}
-      ${mode !== 'slip' && order?.notes ? `<div class="row"><strong>Order Notes:</strong> ${esc(order.notes)}</div>` : ''}
+      ${itemNotes}
+      ${mode === 'details' ? renderItemDetails(slip, measList) : ''}
+      ${mode === 'details' && order?.notes ? `<div class="row"><strong>Order Notes:</strong> ${esc(order.notes)}</div>` : ''}
     </section>
   `;
+}
+
+function renderSlipRows(slips) {
+  const rows = [];
+  for (let index = 0; index < slips.length; index += 2) {
+    rows.push(`<div class="cutout-row">${slips.slice(index, index + 2).join('')}</div>`);
+  }
+  return rows.join('');
 }
 
 export default function ItemPrintModal({ item, rowIndex = 0, items = [], order, customer, measOrder = [], onClose }) {
@@ -177,11 +191,14 @@ export default function ItemPrintModal({ item, rowIndex = 0, items = [], order, 
       return;
     }
 
-    const isThermal = paperSize === 'thermal';
-    const isA5 = paperSize === 'a5';
-    const isA4 = paperSize === 'a4';
+    const printPaper = mode === 'all' && paperSize === 'thermal' ? 'a4' : paperSize;
+    const isThermal = printPaper === 'thermal';
+    const isA5 = printPaper === 'a5';
+    const isA4 = printPaper === 'a4';
     const slips = mode === 'all'
-      ? items.map((orderItem, index) => renderSlip(index === rowIndex ? item : orderItem, index, order, customer, measList, mode)).join('')
+      ? renderSlipRows(items.map((orderItem, index) =>
+          renderSlip(index === rowIndex ? item : orderItem, index, order, customer, measList, mode)
+        ))
       : renderSlip(item, rowIndex, order, customer, measList, mode);
     const title = mode === 'all' ? 'All Item Slips' : `${mode === 'details' ? 'Item Details' : 'Item Slip'} - ${esc(itemName)}`;
 
@@ -224,10 +241,16 @@ export default function ItemPrintModal({ item, rowIndex = 0, items = [], order, 
               margin: 0 auto;
               padding: 0 !important;
             }
+            .cutout-row {
+              display: grid;
+              grid-template-columns: repeat(2, minmax(0, 1fr));
+              gap: 3mm;
+              margin-bottom: 3mm;
+              break-inside: avoid;
+            }
             .cutout-slip {
               border: 1px dashed #000;
               padding: 3mm;
-              margin-bottom: 3mm;
               break-inside: avoid;
               overflow-wrap: anywhere;
             }
@@ -451,6 +474,7 @@ export default function ItemPrintModal({ item, rowIndex = 0, items = [], order, 
                 className="btn-sm btn-secondary flex items-center gap-1.5"
               >
                 <Printer className="w-4 h-4" /> Print All Item Slips
+                {paperSize === 'thermal' && ' (A4)'}
               </button>
             )}
           </div>
