@@ -306,7 +306,7 @@ export default function CustomerOrderList() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
           <input
             className="input pl-9 text-sm"
-            placeholder="Search by order no, customer, phone…"
+            placeholder="Search by bag no, order no, customer, phone…"
             value={search}
             onChange={e => { setSearch(e.target.value); setPage(1); }}
           />

@@ -247,9 +247,9 @@ router.get('/', protect, async (req, res, next) => {
       }
     }
     if (search) {
-      whereClauses.push('(o.orderNo LIKE ? OR o.assignedToName LIKE ? OR c.name LIKE ? OR c.phone LIKE ? OR c.address LIKE ?)');
+      whereClauses.push('(o.orderNo LIKE ? OR o.bagNo LIKE ? OR o.assignedToName LIKE ? OR c.name LIKE ? OR c.phone LIKE ? OR c.address LIKE ?)');
       const likeS = `%${search}%`;
-      params.push(likeS, likeS, likeS, likeS, likeS);
+      params.push(likeS, likeS, likeS, likeS, likeS, likeS);
     }
     
     let whereClause = whereClauses.length ? 'WHERE ' + whereClauses.join(' AND ') : '';
