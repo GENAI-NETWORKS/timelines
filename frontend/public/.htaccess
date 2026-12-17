@@ -1,0 +1,6 @@
+RewriteEngine On
+
+# Let React Router handle direct requests to frontend routes.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule !^(api|assets|uploads)(/|$) /index.html [L]
