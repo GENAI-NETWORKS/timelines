@@ -5,7 +5,7 @@ import {
   CreditCard, User, IndianRupee, ShieldCheck
 } from 'lucide-react';
 import QrCodeView from './QrCodeView';
-import { formatINR, numberToWordsIndian, decodeBillFromPayload, getPublicBaseUrl } from './billUtils';
+import { formatINR, numberToWordsIndian, decodeBillFromPayload, getPublicBaseUrl, getBillOrderNumbers } from './billUtils';
 import { getProductByBarcode } from '../../api/billingProducts';
 import { getBillingRecordByBillNo } from '../../api/billingRecords';
 
@@ -148,12 +148,12 @@ export default function PublicBillView() {
   }
 
   const billNo = bill.billNo || id;
+  const orderNumbers = getBillOrderNumbers(items);
   const store = bill.storeInfo || {
     name: 'TIMELINES COSTUME DESIGNERS',
     tagline: 'Boutique & Tailoring Studio',
     address: 'No. 12, Fashion Street, Main Road',
     phone: '+91 98765 43210',
-    gstin: '33AAAAA0000A1Z5',
   };
 
   return (
@@ -205,7 +205,6 @@ export default function PublicBillView() {
             {store.address && <p className="text-xs text-gray-500 mt-1">{store.address}</p>}
             <div className="flex items-center justify-center gap-4 text-xs text-gray-500 mt-1">
               {store.phone && <span>Ph: {store.phone}</span>}
-              {store.gstin && <span className="font-semibold text-gray-700">GSTIN: {store.gstin}</span>}
             </div>
           </div>
 
@@ -214,6 +213,7 @@ export default function PublicBillView() {
             <div>
               <div className="text-gray-400 font-medium uppercase tracking-wider text-[10px]">Bill No</div>
               <div className="font-mono font-bold text-gray-900 text-sm mt-0.5">{billNo}</div>
+              {orderNumbers && <div className="mt-1 break-words text-gray-800">Order No: <strong>{orderNumbers}</strong></div>}
             </div>
             <div>
               <div className="text-gray-400 font-medium uppercase tracking-wider text-[10px]">Date & Time</div>

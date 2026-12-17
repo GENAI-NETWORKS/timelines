@@ -3,6 +3,16 @@
  * Helpers for departmental store bill generation, formatting, and number-to-words conversion.
  */
 
+export function getBillOrderNumbers(items) {
+  const orderNumbers = items.map(item => {
+    if (item.orderNo) return item.orderNo;
+    // Older bills stored the order number in the barcode of imported items.
+    if (String(item.id || '').startsWith('order_item_')) return item.barcode;
+    return '';
+  });
+  return [...new Set(orderNumbers.filter(Boolean))].join(', ');
+}
+
 const ONES = [
   '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
   'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen',

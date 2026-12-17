@@ -6,7 +6,7 @@ import {
   Loader, CheckCircle2, Wallet, ImagePlus, Eye, Camera
 } from 'lucide-react';
 import Modal from '../../components/UI/Modal';
-import { numberToWordsIndian, generateBillNumber, formatINR, parseScannedCode, parseProofUrls, serializeProofUrls } from './billUtils';
+import { numberToWordsIndian, generateBillNumber, formatINR, parseScannedCode, parseProofUrls, serializeProofUrls, getBillOrderNumbers } from './billUtils';
 import { saveBillingRecord, updateBillingRecord } from '../../api/billingRecords';
 import { getProductByBarcode } from '../../api/billingProducts';
 import { searchCustomers } from '../../api/customers';
@@ -284,7 +284,6 @@ export default function BillDesignerModal({
     tagline: 'Boutique & Tailoring Studio',
     address: 'No. 12, Fashion Street, Main Road',
     phone: '+91 98765 43210',
-    gstin: '33AAAAA0000A1Z5',
   }));
 
   const { user } = useAuth();
@@ -399,6 +398,7 @@ export default function BillDesignerModal({
         id: it.id || 'item_' + Date.now() + '_' + i,
         productId: it.productId || '',
         barcode: it.barcode || '',
+        orderNo: it.orderNo || '',
         name: it.name || '',
         note: stripGeneratedOrderNote(it).note || '',
         quantity: Number(it.quantity) || 1,
@@ -417,6 +417,8 @@ export default function BillDesignerModal({
     }
     return [];
   });
+
+  const orderNumbers = getBillOrderNumbers(items);
 
   // Product Search & Custom Item states
   const [searchQuery, setSearchQuery] = useState('');
@@ -618,6 +620,7 @@ export default function BillDesignerModal({
         id: `order_item_${item.id || idx}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         productId: null,
         barcode: order.orderNo || '',
+        orderNo: order.orderNo || '',
         name: displayName,
         note: '',
         quantity: qty,
@@ -1195,7 +1198,6 @@ export default function BillDesignerModal({
                 ${storeInfo.tagline ? `<div class="store-sub">${storeInfo.tagline}</div>` : ''}
                 ${storeInfo.address ? `<div class="store-contact">${storeInfo.address}</div>` : ''}
                 ${storeInfo.phone ? `<div class="store-contact">Ph: ${storeInfo.phone}</div>` : ''}
-                ${storeInfo.gstin ? `<div class="store-contact extra-bold">GSTIN: ${storeInfo.gstin}</div>` : ''}
               </div>
             ` : ''}
 
@@ -1208,6 +1210,7 @@ export default function BillDesignerModal({
                 <span>Bill No: <strong>${billNo}</strong></span>
                 <span>Date: ${formattedDateTime}</span>
               </div>
+              ${orderNumbers ? `<div class="meta-row" style="overflow-wrap: anywhere"><span>Order No: <strong>${orderNumbers.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</strong></span></div>` : ''}
               <div class="meta-row">
                 <span>Cashier: ${cashier}</span>
                 <span>Mode: <strong>${paymentMode}</strong></span>
@@ -1483,15 +1486,6 @@ export default function BillDesignerModal({
                   className="input text-xs"
                   value={storeInfo.address}
                   onChange={(e) => setStoreInfo({ ...storeInfo, address: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="label">GSTIN / Tax ID</label>
-                <input
-                  type="text"
-                  className="input text-xs"
-                  value={storeInfo.gstin}
-                  onChange={(e) => setStoreInfo({ ...storeInfo, gstin: e.target.value })}
                 />
               </div>
               <div>
@@ -2327,9 +2321,6 @@ export default function BillDesignerModal({
                     {storeInfo.tagline && <div className="text-xs text-gray-600">{storeInfo.tagline}</div>}
                     {storeInfo.address && <div className="text-xs text-gray-600">{storeInfo.address}</div>}
                     {storeInfo.phone && <div className="text-xs text-gray-600">Ph: {storeInfo.phone}</div>}
-                    {storeInfo.gstin && (
-                      <div className="text-xs font-normal text-gray-800">GSTIN: {storeInfo.gstin}</div>
-                    )}
                   </div>
                 )}
 
@@ -2345,6 +2336,7 @@ export default function BillDesignerModal({
                     <span>Bill No: <strong>{billNo}</strong></span>
                     <span>Date: {formattedDateTime}</span>
                   </div>
+                  {orderNumbers && <div className="break-words">Order No: <strong>{orderNumbers}</strong></div>}
                   <div className="flex justify-between">
                     <span>Cashier: {cashier}</span>
                     <span>Mode: <strong>{paymentMode}</strong></span>
