@@ -135,8 +135,7 @@ function renderItemDetails({ subs, meta }, measList) {
   }).join('<hr class="divider" />');
 }
 
-function renderSlip(item, rowIndex, order, customer, measList, mode) {
-  const slip = getSlipItem(item, order);
+function renderSlip(slip, rowIndex, order, customer, measList, mode, pieceIndex = 0) {
   const fields = [
     ['Order No', order?.orderNo],
     ['Bag No', slip.bagDisplay],
@@ -149,19 +148,26 @@ function renderSlip(item, rowIndex, order, customer, measList, mode) {
     .map(([label, value]) => `<div class="meta-row"><span>${label}: <strong>${esc(value || '—')}</strong></span></div>`)
     .join('');
 
-  const itemNotes = mode === 'all' ? slip.subs.map(({ notes, description }) => `
+  const piece = slip.subs[pieceIndex] || {};
+  const { notes, description, liningSource } = piece;
+  const hasLining = slip.meta.hasLining || (slip.meta.isArya && piece.includeStitching);
+  const pieceLabel = mode === 'all' && Math.max(slip.qty, slip.subs.length) > 1
+    ? ` (Item ${pieceIndex + 1})`
+    : '';
+  const pieceDetails = mode === 'all' ? `
     ${notes ? `<div class="row"><strong>Notes:</strong> ${esc(notes)}</div>` : ''}
     ${description && description !== notes ? `<div class="row"><strong>Description:</strong> ${esc(description)}</div>` : ''}
-  `).join('') : '';
+    ${hasLining ? `<div class="row"><strong>Lining Source:</strong> ${liningSource === 'CUSTOMER' ? 'Customer (Out)' : 'Shop (Inside)'}</div>` : ''}
+  ` : '';
 
   return `
     <section class="${mode === 'all' ? 'cutout-slip' : ''}">
       <div class="meta-grid">${metadata}</div>
       <div class="item-head">
-        <span>${mode === 'all' ? '' : `#${rowIndex + 1} `}${esc(slip.itemName)}</span>
+        <span>${mode === 'all' ? '' : `#${rowIndex + 1} `}${esc(slip.itemName)}${pieceLabel}</span>
         ${mode === 'all' ? '' : `<span>Qty: ${slip.qty}</span>`}
       </div>
-      ${itemNotes}
+      ${pieceDetails}
       ${mode === 'details' ? renderItemDetails(slip, measList) : ''}
       ${mode === 'details' && order?.notes ? `<div class="row"><strong>Order Notes:</strong> ${esc(order.notes)}</div>` : ''}
     </section>
@@ -181,7 +187,8 @@ export default function ItemPrintModal({ item, rowIndex = 0, items = [], order, 
 
   if (!item) return null;
 
-  const { itemName, qty, bagDisplay } = getSlipItem(item, order);
+  const selectedSlip = getSlipItem(item, order);
+  const { itemName, qty, bagDisplay } = selectedSlip;
   const measList = measOrder.length ? measOrder : DEFAULT_MEASUREMENTS;
 
   const handlePrint = (mode) => {
@@ -196,10 +203,13 @@ export default function ItemPrintModal({ item, rowIndex = 0, items = [], order, 
     const isA5 = printPaper === 'a5';
     const isA4 = printPaper === 'a4';
     const slips = mode === 'all'
-      ? renderSlipRows(items.map((orderItem, index) =>
-          renderSlip(index === rowIndex ? item : orderItem, index, order, customer, measList, mode)
-        ))
-      : renderSlip(item, rowIndex, order, customer, measList, mode);
+      ? renderSlipRows(items.flatMap((orderItem, index) => {
+          const slip = index === rowIndex ? selectedSlip : getSlipItem(orderItem, order);
+          return Array.from({ length: Math.max(slip.qty, slip.subs.length) }, (_, pieceIndex) =>
+            renderSlip(slip, index, order, customer, measList, mode, pieceIndex)
+          );
+        }))
+      : renderSlip(selectedSlip, rowIndex, order, customer, measList, mode);
     const title = mode === 'all' ? 'All Item Slips' : `${mode === 'details' ? 'Item Details' : 'Item Slip'} - ${esc(itemName)}`;
 
     const html = `
