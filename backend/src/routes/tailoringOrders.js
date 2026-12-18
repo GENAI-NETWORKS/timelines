@@ -214,9 +214,18 @@ const canAccessOrEditOrder = async (req, orderId) => {
 };
 
 // ── GET /api/tailoring-orders ──────────────────────────────────────────────
+const DELIVERY_CAPACITY = 20;
+const DELIVERY_DATE_RANGE = 'o.deliveryDate >= ? AND o.deliveryDate < DATE_ADD(?, INTERVAL 1 DAY)';
+
+function isDeliveryDate(value) {
+  if (typeof value !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 router.get('/', protect, async (req, res, next) => {
   try {
-    const { search = '', status, customerId, page = 1, limit = 20, includeStatusCounts } = req.query;
+    const { search = '', status, customerId, deliveryDate, page = 1, limit = 20, includeStatusCounts } = req.query;
     const onProgress = `o.status IN ('On Progress', 'On progress', 'Submitted', 'Ready', 'In Progress')`;
     const notStarted = `(o.status IN ('Not yet started', 'Draft', '') OR o.status IS NULL)`;
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -234,6 +243,11 @@ router.get('/', protect, async (req, res, next) => {
     if (customerId) {
       whereClauses.push('o.customerId = ?');
       params.push(customerId);
+    }
+    if (deliveryDate !== undefined) {
+      if (!isDeliveryDate(deliveryDate)) return res.status(400).json({ message: 'Invalid delivery date.' });
+      whereClauses.push(DELIVERY_DATE_RANGE);
+      params.push(deliveryDate, deliveryDate);
     }
     
     if (status) {
@@ -289,6 +303,18 @@ router.get('/', protect, async (req, res, next) => {
     });
 
     res.json({ orders: formattedOrders, total, page: parseInt(page), limit: take, ...(includeCounts ? { statusCounts } : {}) });
+  } catch (err) { next(err); }
+});
+
+router.get('/delivery-capacity', protect, requirePermission('orders'), async (req, res, next) => {
+  try {
+    const { deliveryDate } = req.query;
+    if (!isDeliveryDate(deliveryDate)) return res.status(400).json({ message: 'Invalid delivery date.' });
+    const [[{ count }]] = await db.execute(
+      `SELECT COUNT(*) AS count FROM TailoringOrder o WHERE ${DELIVERY_DATE_RANGE}`,
+      [deliveryDate, deliveryDate]
+    );
+    res.json({ count, capacity: DELIVERY_CAPACITY });
   } catch (err) { next(err); }
 });
 

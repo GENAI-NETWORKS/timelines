@@ -176,6 +176,8 @@ export default function CustomerOrderList() {
   const [page,            setPage]            = useState(1);
   const [search,          setSearch]          = useState('');
   const [filterStatus,    setFilterStatus]    = useState(searchParams.get('status') || '');
+  const [deliveryDate, setDeliveryDate] = useState('');
+  const requestId = useRef(0);
   const [loading,         setLoading]         = useState(true);
   const [deleteId,        setDeleteId]        = useState(null);
   const [previewOrder,    setPreviewOrder]    = useState(null);
@@ -199,22 +201,25 @@ export default function CustomerOrderList() {
   }, [searchParams]);
 
   const load = useCallback(async () => {
+    const id = ++requestId.current;
     setLoading(true);
     try {
       const res = await getTailoringOrders({
         search,
         status: filterStatus || undefined,
+        deliveryDate: deliveryDate || undefined,
         page,
         limit: LIMIT
       });
+      if (id !== requestId.current) return;
       setOrders(res.data.orders || []);
       setTotal(res.data.total || 0);
     } catch {
-      toast.error('Failed to load orders.');
+      if (id === requestId.current) toast.error('Failed to load orders.');
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
-  }, [search, filterStatus, page]);
+  }, [search, filterStatus, deliveryDate, page]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -301,7 +306,7 @@ export default function CustomerOrderList() {
       </div>
 
       {/* Search & Filter Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
         <div className="relative max-w-sm flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
           <input
@@ -310,6 +315,17 @@ export default function CustomerOrderList() {
             value={search}
             onChange={e => { setSearch(e.target.value); setPage(1); }}
           />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor="delivery-date-filter" className="text-sm font-medium text-gray-600">Delivery Date</label>
+          <input id="delivery-date-filter" type="date" className="input w-auto text-sm" value={deliveryDate}
+            onChange={e => { setDeliveryDate(e.target.value); setPage(1); }} />
+          {deliveryDate && (
+            <button type="button" className="btn-secondary text-xs" onClick={() => { setDeliveryDate(''); setPage(1); }}>
+              Clear date
+            </button>
+          )}
         </div>
 
         {/* Quick Status Filter Pills */}

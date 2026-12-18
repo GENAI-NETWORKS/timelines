@@ -13,7 +13,7 @@ import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 
 import {
-  createTailoringOrder, getTailoringOrder,
+  createTailoringOrder, getTailoringOrder, getDeliveryCapacity,
   updateTailoringOrder, submitTailoringOrder, assignTailoringOrder,
   addOrderItem, updateOrderItem, deleteOrderItem, saveItemCanvas,
 } from '../../api/tailoringOrders';
@@ -47,8 +47,25 @@ function CustomerStep({ onOrderCreated }) {
     entryByName: '',
   });
   const [creating, setCreating] = useState(false);
+  const [deliveryCapacity, setDeliveryCapacity] = useState(null);
+  const deliveryDate = newForm.deliveryDate;
   const debounceRef = useRef(null);
   const wrapperRef  = useRef(null);
+
+  useEffect(() => {
+    if (!deliveryDate) return;
+    const controller = new AbortController();
+    getDeliveryCapacity(deliveryDate, controller.signal)
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setDeliveryCapacity({ date: deliveryDate, ...data });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setDeliveryCapacity({ date: deliveryDate, failed: true });
+      });
+    return () => controller.abort();
+  }, [deliveryDate]);
+
+  const capacityForDate = deliveryCapacity?.date === deliveryDate ? deliveryCapacity : null;
 
   useEffect(() => {
     getAssignableUsers()
@@ -118,9 +135,21 @@ function CustomerStep({ onOrderCreated }) {
             onChange={e => setNewForm(f => ({ ...f, orderDate: e.target.value }))} />
         </div>
         <div>
-          <label className="label">Expected Stitching / Delivery Date *</label>
+          <label className="label" htmlFor="delivery-date">Expected Stitching / Delivery Date *</label>
           <input id="delivery-date" className="input" type="date" value={newForm.deliveryDate}
-            onChange={e => setNewForm(f => ({ ...f, deliveryDate: e.target.value }))} />
+            aria-describedby="delivery-capacity"
+            onChange={e => {
+              setDeliveryCapacity(null);
+              setNewForm(f => ({ ...f, deliveryDate: e.target.value }));
+            }} />
+          <div id="delivery-capacity" aria-live="polite">
+            {capacityForDate?.failed && <p className="mt-2 text-sm text-amber-800">Could not check delivery capacity.</p>}
+            {capacityForDate?.count >= capacityForDate?.capacity && (
+              <p className="mt-2 rounded-md bg-amber-50 p-2 text-sm font-medium text-amber-900">
+                This date is at capacity. {capacityForDate.count} orders are already scheduled (limit {capacityForDate.capacity}). Please choose another delivery date if possible.
+              </p>
+            )}
+          </div>
         </div>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
