@@ -19,6 +19,8 @@ export default function Pagination({ page, total, limit, onPageChange }) {
       </p>
       <div className="flex items-center gap-1">
         <button
+          type="button"
+          aria-label="Previous page"
           onClick={() => onPageChange(page - 1)}
           disabled={page === 1}
           className="btn-icon disabled:opacity-30"
@@ -31,6 +33,9 @@ export default function Pagination({ page, total, limit, onPageChange }) {
           ) : (
             <button
               key={p}
+              type="button"
+              aria-label={`Page ${p}`}
+              aria-current={p === page ? 'page' : undefined}
               onClick={() => onPageChange(p)}
               className={`w-8 h-8 rounded-lg text-sm font-medium transition-all ${
                 p === page
@@ -43,6 +48,8 @@ export default function Pagination({ page, total, limit, onPageChange }) {
           )
         )}
         <button
+          type="button"
+          aria-label="Next page"
           onClick={() => onPageChange(page + 1)}
           disabled={page === totalPages}
           className="btn-icon disabled:opacity-30"

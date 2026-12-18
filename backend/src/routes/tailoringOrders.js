@@ -288,7 +288,7 @@ router.get('/', protect, async (req, res, next) => {
       FROM TailoringOrder o
       LEFT JOIN Customer c ON o.customerId = c.customerId
       ${whereClause}
-      ORDER BY o.createdAt DESC
+      ORDER BY o.createdAt DESC, o.id DESC
       LIMIT ? OFFSET ?
     `, [...params, take, skip]);
     const [[[{ total, ...statusCounts }]], [rows]] = await Promise.all([countQuery, ordersQuery]);

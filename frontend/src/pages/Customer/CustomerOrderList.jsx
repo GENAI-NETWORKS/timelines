@@ -178,6 +178,8 @@ export default function CustomerOrderList() {
   const [filterStatus,    setFilterStatus]    = useState(searchParams.get('status') || '');
   const [deliveryDate, setDeliveryDate] = useState('');
   const requestId = useRef(0);
+  const tableRef = useRef(null);
+  const [loadedPage, setLoadedPage] = useState(1);
   const [loading,         setLoading]         = useState(true);
   const [deleteId,        setDeleteId]        = useState(null);
   const [previewOrder,    setPreviewOrder]    = useState(null);
@@ -212,8 +214,15 @@ export default function CustomerOrderList() {
         limit: LIMIT
       });
       if (id !== requestId.current) return;
+      const nextTotal = res.data.total || 0;
+      const lastPage = Math.max(1, Math.ceil(nextTotal / LIMIT));
+      if (page > lastPage) {
+        setPage(lastPage);
+        return;
+      }
       setOrders(res.data.orders || []);
-      setTotal(res.data.total || 0);
+      setTotal(nextTotal);
+      setLoadedPage(page);
     } catch {
       if (id === requestId.current) toast.error('Failed to load orders.');
     } finally {
@@ -222,6 +231,15 @@ export default function CustomerOrderList() {
   }, [search, filterStatus, deliveryDate, page]);
 
   useEffect(() => { load(); }, [load]);
+
+  const changePage = (nextPage) => {
+    if (nextPage === page) {
+      if (!loading && nextPage !== loadedPage) load();
+      return;
+    }
+    setPage(nextPage);
+    tableRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  };
 
   // ── Update Status handler ───────────────────────────────────────────────────
   const handleStatusChange = async (orderId, newStatus) => {
@@ -356,7 +374,7 @@ export default function CustomerOrderList() {
       </div>
 
       {/* Table */}
-      <div className="card overflow-hidden">
+      <div ref={tableRef} className="card overflow-hidden" aria-busy={loading}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-surface-elevated border-b border-surface-border">
@@ -474,7 +492,11 @@ export default function CustomerOrderList() {
             </tbody>
           </table>
         </div>
-        {total > LIMIT && <Pagination page={page} total={total} limit={LIMIT} onChange={setPage} />}
+        {total > LIMIT && (
+          <div className="px-4 pb-4">
+            <Pagination page={loadedPage} total={total} limit={LIMIT} onPageChange={changePage} />
+          </div>
+        )}
       </div>
 
       {deleteId && (
