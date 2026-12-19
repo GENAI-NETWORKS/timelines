@@ -10,7 +10,8 @@ import {
   getPaymentHistory, savePaymentHistory
 } from '../../api/tailorStaff';
 import { searchCustomers } from '../../api/customers';
-import { getTailoringOrders } from '../../api/tailoringOrders';
+import { getTailoringOrder, getTailoringOrders } from '../../api/tailoringOrders';
+import { getItemMeta } from '../Customer/components/ParticularRow';
 import Modal from '../../components/UI/Modal';
 import ConfirmModal from '../../components/UI/ConfirmModal';
 import toast from 'react-hot-toast';
@@ -46,7 +47,7 @@ const fmtDateDisplay = (isoStr) => {
 
 const getPhotoUrl = (url) => {
   if (!url) return '';
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('blob:')) return url;
+  if (/^(https?:\/\/|blob:|data:image\/)/i.test(url)) return url;
   const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/api$/, '');
   return `${apiBase}${url}`;
 };
@@ -94,6 +95,8 @@ function CustomerSelect({ value, onChange }) {
   const [customers, setCustomers] = useState([]);
   const [filter, setFilter] = useState('');
   const [loading, setLoading] = useState(false);
+  const [bagMatches, setBagMatches] = useState([]);
+  const [lookingUpBag, setLookingUpBag] = useState(false);
   const wrapperRef = useRef(null);
 
   useEffect(() => {
@@ -110,6 +113,28 @@ function CustomerSelect({ value, onChange }) {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    const bagNo = filter.trim();
+    setBagMatches([]);
+    setLookingUpBag(Boolean(open && bagNo));
+    if (!open || !bagNo) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      getTailoringOrders({ bagNo, limit: 30 }, controller.signal)
+        .then(({ data }) => {
+          if (!controller.signal.aborted) {
+            setBagMatches((data.orders || []).filter(order => order.customer?.customerId)
+              .map(order => ({ ...order.customer, bagNo: order.bagNo })));
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!controller.signal.aborted) setLookingUpBag(false);
+        });
+    }, 250);
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [filter, open]);
+
   // Close on outside click
   useEffect(() => {
     const handleOutside = (e) => {
@@ -124,12 +149,17 @@ function CustomerSelect({ value, onChange }) {
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
     if (!q) return customers;
-    return customers.filter(c =>
+    const matches = customers.filter(c =>
       (c.name && c.name.toLowerCase().includes(q)) ||
       (c.customerId && c.customerId.toLowerCase().includes(q)) ||
       (c.phone && c.phone.includes(q))
     );
-  }, [customers, filter]);
+    const byId = new Map(bagMatches.map(customer => [customer.customerId, customer]));
+    for (const customer of matches) {
+      if (!byId.has(customer.customerId)) byId.set(customer.customerId, customer);
+    }
+    return [...byId.values()];
+  }, [customers, filter, bagMatches]);
 
   const handleSelect = (c) => {
     // Once chosen, customer ID only is visible on outer
@@ -143,7 +173,7 @@ function CustomerSelect({ value, onChange }) {
       <div className="relative">
         <input
           className="input pr-8 font-mono"
-          placeholder="Select customer or enter ID..."
+          placeholder="Search customer or bag no..."
           value={value || ''}
           onChange={(e) => {
             onChange(e.target.value);
@@ -173,7 +203,7 @@ function CustomerSelect({ value, onChange }) {
               <input
                 type="text"
                 className="w-full text-xs bg-white border border-gray-200 rounded-lg pl-8 pr-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-purple-400 font-sans"
-                placeholder="Search by customer name, ID, or phone..."
+                placeholder="Search by name, ID, phone, or bag no..."
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 autoFocus
@@ -181,7 +211,7 @@ function CustomerSelect({ value, onChange }) {
             </div>
           </div>
 
-          {loading ? (
+          {loading || (lookingUpBag && filtered.length === 0) ? (
             <div className="p-4 text-center text-xs text-gray-400">Loading customers...</div>
           ) : filtered.length === 0 ? (
             <div className="p-4 text-center text-xs text-gray-400">No matching customers found</div>
@@ -198,6 +228,7 @@ function CustomerSelect({ value, onChange }) {
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-gray-800 truncate">{c.name}</div>
+                    {c.bagNo && <div className="text-[11px] text-gray-500">Bag No {c.bagNo}</div>}
                     {c.phone && <div className="text-[11px] text-gray-400 font-mono">{c.phone}</div>}
                   </div>
                   <span className="text-[11px] font-mono font-bold bg-purple-100 text-purple-700 px-2 py-0.5 rounded-md flex-shrink-0">
@@ -222,18 +253,27 @@ function OrderNoSelect({ value, onChange, customerId, onSelectOrder }) {
   const wrapperRef = useRef(null);
 
   useEffect(() => {
-    let active = true;
+    if (!open) return;
+    const controller = new AbortController();
     setLoading(true);
-    getTailoringOrders({ limit: 100 })
-      .then(res => {
-        if (active) setOrders(res.data?.orders || []);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, []);
+    const search = filter.trim();
+    const timeout = setTimeout(() => {
+      getTailoringOrders({ search, customerId: search ? undefined : customerId || undefined, limit: 100 }, controller.signal)
+        .then(({ data }) => {
+          if (!controller.signal.aborted) setOrders(data.orders || []);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setOrders([]);
+            toast.error('Could not search orders.');
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    }, search ? 250 : 0);
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [filter, open, customerId]);
 
   // Close on outside click
   useEffect(() => {
@@ -246,33 +286,10 @@ function OrderNoSelect({ value, onChange, customerId, onSelectOrder }) {
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
-  const filtered = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    let list = orders.filter(o => o.orderNo);
-    if (q) {
-      list = list.filter(o =>
-        (o.orderNo && o.orderNo.toLowerCase().includes(q)) ||
-        (o.customer?.name && o.customer.name.toLowerCase().includes(q)) ||
-        (o.customer?.customerId && o.customer.customerId.toLowerCase().includes(q)) ||
-        (o.customer?.phone && o.customer.phone.includes(q))
-      );
-    }
-    // If customerId is provided, sort matching customer's orders first
-    if (customerId) {
-      return [...list].sort((a, b) => {
-        const aMatch = a.customerId === customerId || a.customer?.customerId === customerId;
-        const bMatch = b.customerId === customerId || b.customer?.customerId === customerId;
-        if (aMatch && !bMatch) return -1;
-        if (!aMatch && bMatch) return 1;
-        return 0;
-      });
-    }
-    return list;
-  }, [orders, filter, customerId]);
+  const filtered = orders.filter(order => order.orderNo);
 
   const handleSelect = (ord) => {
-    onChange(ord.orderNo);
-    if (onSelectOrder) onSelectOrder(ord);
+    onSelectOrder(ord);
     setFilter('');
     setOpen(false);
   };
@@ -313,7 +330,7 @@ function OrderNoSelect({ value, onChange, customerId, onSelectOrder }) {
               <input
                 type="text"
                 className="w-full text-xs bg-white border border-gray-200 rounded-lg pl-8 pr-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-purple-400 font-sans"
-                placeholder="Search by order no, customer..."
+                placeholder="Search by order no, bag no, or customer..."
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 autoFocus
@@ -349,6 +366,7 @@ function OrderNoSelect({ value, onChange, customerId, onSelectOrder }) {
                       </div>
                       <div className="text-[11px] text-gray-500 truncate mt-0.5">
                         {ord.customer?.name || 'Walk-in'} {ord.customer?.phone ? `• ${ord.customer.phone}` : ''}
+                        {ord.bagNo && ` • Bag ${ord.bagNo}`}
                       </div>
                     </div>
                     {ord.orderDate && (
@@ -371,6 +389,48 @@ function OrderNoSelect({ value, onChange, customerId, onSelectOrder }) {
 function EntryModalForm({ value, onChange, onSubmit, onCancel, onDelete, loading, isEdit }) {
   const fileRef = useRef();
   const [preview, setPreview] = useState(getPhotoUrl(value.photoUrl));
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [orderItems, setOrderItems] = useState(null);
+  const [itemLoadFailed, setItemLoadFailed] = useState(false);
+  const [selectedItemId, setSelectedItemId] = useState('');
+  const selectedItem = orderItems?.find(item => String(item.id) === selectedItemId);
+
+  useEffect(() => {
+    if (!selectedOrder) return;
+    const controller = new AbortController();
+    getTailoringOrder(selectedOrder.id, controller.signal)
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setOrderItems(data.items || []);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setItemLoadFailed(true);
+      });
+    return () => controller.abort();
+  }, [selectedOrder]);
+
+  const selectOrder = (order) => {
+    setSelectedOrder(order);
+    setOrderItems(null);
+    setItemLoadFailed(false);
+    setSelectedItemId('');
+    onChange({
+      ...value,
+      orderNo: order.orderNo,
+      customer: order.customer?.customerId || order.customerId || value.customer,
+      item: '',
+    });
+  };
+
+  const designPieces = selectedItem?.subItems?.length ? selectedItem.subItems : [selectedItem?.details || {}];
+  const designImages = selectedItem ? designPieces.flatMap((piece, index) =>
+    ['front', 'back', 'sleeve'].flatMap(side => {
+      const url = piece[`${side}DesignImageUrl`] || piece[`${side}CanvasDataUrl`] || piece[`${side}CanvasImageUrl`];
+      if (!url) return [];
+      const sideLabel = side[0].toUpperCase() + side.slice(1);
+      const pieceLabel = designPieces.length > 1 ? ` · Item ${index + 1}` : '';
+      return [{ label: `${sideLabel} Design${pieceLabel}`, url: getPhotoUrl(url) }];
+    })
+  ) : [];
 
   const handleFile = (e) => {
     const file = e.target.files?.[0];
@@ -418,17 +478,13 @@ function EntryModalForm({ value, onChange, onSubmit, onCancel, onDelete, loading
           <OrderNoSelect
             value={value.orderNo}
             customerId={value.customer}
-            onChange={(val) => onChange({ ...value, orderNo: val })}
-            onSelectOrder={(ord) => {
-              const custId = ord.customer?.customerId || ord.customerId;
-              if (!value.customer && custId) {
-                onChange({
-                  ...value,
-                  orderNo: ord.orderNo,
-                  customer: custId,
-                });
-              }
+            onChange={(orderNo) => {
+              setSelectedOrder(null);
+              setSelectedItemId('');
+              setOrderItems(null);
+              onChange({ ...value, orderNo, item: selectedOrder ? '' : value.item });
             }}
+            onSelectOrder={selectOrder}
           />
         </div>
 
@@ -449,13 +505,33 @@ function EntryModalForm({ value, onChange, onSubmit, onCancel, onDelete, loading
 
         {/* Item */}
         <div>
-          <label className="label text-xs font-bold uppercase tracking-wider text-gray-600">Item</label>
-          <input
+          <label htmlFor="work-entry-item" className="label text-xs font-bold uppercase tracking-wider text-gray-600">Item</label>
+          {selectedOrder ? (
+            <>
+              <select id="work-entry-item" className="input" value={selectedItemId}
+                disabled={!orderItems?.length}
+                onChange={e => {
+                  const id = e.target.value;
+                  const item = orderItems.find(entry => String(entry.id) === id);
+                  setSelectedItemId(id);
+                  onChange({ ...value, item: item ? item.customName || getItemMeta(item.itemType).label : '' });
+                }}
+                required={Boolean(orderItems?.length)}
+              >
+                <option value="">{itemLoadFailed ? 'Could not load order items' : orderItems ? (orderItems.length ? 'Select an item' : 'No items in this order') : 'Loading order items...'}</option>
+                {orderItems?.map((item, index) => (
+                  <option key={item.id} value={item.id}>{index + 1}. {item.customName || getItemMeta(item.itemType).label}</option>
+                ))}
+              </select>
+              {itemLoadFailed && <button type="button" className="mt-1 text-xs text-purple-700" onClick={() => selectOrder({ ...selectedOrder })}>Retry loading items</button>}
+            </>
+          ) : <input
+            id="work-entry-item"
             className="input"
             placeholder="e.g. Kurti / Blouse / Shirt"
             value={value.item}
             onChange={e => onChange({ ...value, item: e.target.value })}
-          />
+          />}
         </div>
 
         {/* Subitem */}
@@ -469,6 +545,22 @@ function EntryModalForm({ value, onChange, onSubmit, onCancel, onDelete, loading
           />
         </div>
       </div>
+
+      {selectedItem && (
+        <div>
+          <h3 className="label text-xs font-bold uppercase tracking-wider text-gray-600">Item Designs</h3>
+          {designImages.length ? (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {designImages.map(({ label, url }) => (
+                <figure key={label} className="rounded-lg border border-gray-200 p-2">
+                  <img src={url} alt={label} loading="lazy" className="h-28 w-full object-contain" />
+                  <figcaption className="mt-1 text-center text-xs text-gray-600">{label}</figcaption>
+                </figure>
+              ))}
+            </div>
+          ) : <p className="text-sm text-gray-500">No front, back, or sleeve designs uploaded for this item.</p>}
+        </div>
+      )}
 
       {/* Reference Photo Upload */}
       <div>

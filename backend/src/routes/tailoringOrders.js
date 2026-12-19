@@ -225,7 +225,7 @@ function isDeliveryDate(value) {
 
 router.get('/', protect, async (req, res, next) => {
   try {
-    const { search = '', status, customerId, deliveryDate, page = 1, limit = 20, includeStatusCounts } = req.query;
+    const { search = '', status, customerId, bagNo, deliveryDate, page = 1, limit = 20, includeStatusCounts } = req.query;
     const onProgress = `o.status IN ('On Progress', 'On progress', 'Submitted', 'Ready', 'In Progress')`;
     const notStarted = `(o.status IN ('Not yet started', 'Draft', '') OR o.status IS NULL)`;
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -244,6 +244,10 @@ router.get('/', protect, async (req, res, next) => {
       whereClauses.push('o.customerId = ?');
       params.push(customerId);
     }
+    if (typeof bagNo === 'string' && bagNo.trim()) {
+      whereClauses.push('o.bagNo LIKE ?');
+      params.push(`%${bagNo.trim()}%`);
+    }
     if (deliveryDate !== undefined) {
       if (!isDeliveryDate(deliveryDate)) return res.status(400).json({ message: 'Invalid delivery date.' });
       whereClauses.push(DELIVERY_DATE_RANGE);
@@ -261,9 +265,9 @@ router.get('/', protect, async (req, res, next) => {
       }
     }
     if (search) {
-      whereClauses.push('(o.orderNo LIKE ? OR o.bagNo LIKE ? OR o.assignedToName LIKE ? OR c.name LIKE ? OR c.phone LIKE ? OR c.address LIKE ?)');
+      whereClauses.push('(o.orderNo LIKE ? OR o.bagNo LIKE ? OR o.assignedToName LIKE ? OR c.name LIKE ? OR c.phone LIKE ? OR c.address LIKE ? OR c.customerId LIKE ?)');
       const likeS = `%${search}%`;
-      params.push(likeS, likeS, likeS, likeS, likeS, likeS);
+      params.push(likeS, likeS, likeS, likeS, likeS, likeS, likeS);
     }
     
     let whereClause = whereClauses.length ? 'WHERE ' + whereClauses.join(' AND ') : '';

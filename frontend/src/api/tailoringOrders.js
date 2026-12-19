@@ -29,10 +29,10 @@ const parseRes = (res) => {
   return res;
 };
 
-export const getTailoringOrders = (params) => api.get('/tailoring-orders', { params });
+export const getTailoringOrders = (params, signal) => api.get('/tailoring-orders', { params, signal });
 export const getDeliveryCapacity = (deliveryDate, signal) =>
   api.get('/tailoring-orders/delivery-capacity', { params: { deliveryDate }, signal });
-export const getTailoringOrder  = (id)     => api.get(`/tailoring-orders/${id}`).then(parseRes);
+export const getTailoringOrder = (id, signal) => api.get(`/tailoring-orders/${id}`, { signal }).then(parseRes);
 export const createTailoringOrder = (data) => api.post('/tailoring-orders', data).then(parseRes);
 export const updateTailoringOrder = (id, data) => api.put(`/tailoring-orders/${id}`, data).then(parseRes);
 export const updateOrderStatus    = (id, status)  => api.patch(`/tailoring-orders/${id}/status`, { status });
