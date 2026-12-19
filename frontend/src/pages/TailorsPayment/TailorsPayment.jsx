@@ -9,6 +9,7 @@ import {
   updateTailorStaff, deleteTailorStaff
 } from '../../api/tailorStaff';
 import Modal from '../../components/UI/Modal';
+import { DefaultPriceManager } from './DefaultPrices';
 import ConfirmModal from '../../components/UI/ConfirmModal';
 import toast from 'react-hot-toast';
 
@@ -189,13 +190,23 @@ export default function TailorsPayment() {
             </p>
           </div>
         </div>
+        <div className="flex flex-wrap gap-2">
+        <button className="btn border border-purple-200 text-purple-700 hover:bg-purple-50" onClick={() => setModal('prices')}>
+          ₹ Default Price
+        </button>
         <button
           onClick={() => { setFormData(EMPTY); setModal('create'); }}
           className="btn bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-2 shadow-sm"
         >
           <UserPlus className="w-4 h-4" /> Add Employee
         </button>
+        </div>
       </div>
+      {modal === 'prices' && (
+        <Modal title="Default Price" onClose={() => setModal(null)}>
+          <DefaultPriceManager />
+        </Modal>
+      )}
 
       {/* ── Search ───────────────────────────────────────────────────────────── */}
       <div className="card p-4">

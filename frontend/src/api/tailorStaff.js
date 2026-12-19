@@ -1,5 +1,12 @@
 import api from './axios';
 
+const pricesUrl = '/tailor-staff/default-prices';
+export const getDefaultPrices = () => api.get(pricesUrl);
+export const saveDefaultPrice = ({ id, name, price }) => id
+  ? api.put(`${pricesUrl}/${id}`, { name, price })
+  : api.post(pricesUrl, { name, price });
+export const deleteDefaultPrice = id => api.delete(`${pricesUrl}/${id}`);
+
 export const getTailorStaff        = (params) => api.get('/tailor-staff', { params });
 export const getTailorStaffMember  = (id)     => api.get(`/tailor-staff/${id}`);
 export const createTailorStaff     = (data)   => api.post('/tailor-staff', data);

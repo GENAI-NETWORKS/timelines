@@ -123,6 +123,58 @@ router.get('/', protect, requirePermission('tailorsPayment'), async (req, res, n
 });
 
 // GET /api/tailor-staff/:id
+const ensurePrices = initializeOnce(async () => {
+  await db.query(`CREATE TABLE IF NOT EXISTS TailorDefaultPrice (
+    id CHAR(36) PRIMARY KEY,
+    name VARCHAR(150) NOT NULL UNIQUE,
+    price DECIMAL(10,2) NOT NULL
+  )`);
+});
+
+const prices = express.Router();
+router.use('/default-prices', protect, requirePermission('tailorsPayment'), prices);
+prices.use(async (req, res, next) => {
+  try {
+    await ensurePrices();
+    next();
+  } catch (error) { next(error); }
+});
+
+prices.get('/', async (req, res, next) => {
+  try {
+    const [rows] = await db.query('SELECT id, name, price FROM TailorDefaultPrice ORDER BY name');
+    res.json(rows);
+  } catch (error) { next(error); }
+});
+
+async function savePrice(req, res, next) {
+  const { name, price } = req.body || {};
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 150 ||
+      !['string', 'number'].includes(typeof price) || !/^\d{1,8}(\.\d{1,2})?$/.test(String(price))) {
+    return res.status(400).json({ message: 'Enter an item name and a valid price with up to two decimal places.' });
+  }
+  try {
+    const id = req.params.id || uuidv4();
+    const [result] = await db.execute(req.params.id
+      ? 'UPDATE TailorDefaultPrice SET name=?, price=? WHERE id=?'
+      : 'INSERT INTO TailorDefaultPrice (name, price, id) VALUES (?, ?, ?)',
+      [name.trim(), price, id]);
+    if (!result.affectedRows) return res.status(404).json({ message: 'Price no longer exists.' });
+    res.status(req.params.id ? 200 : 201).json({ id, name: name.trim(), price });
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY') return res.status(409).json({ message: 'This item already has a default price. Edit it below.' });
+    next(error);
+  }
+}
+prices.post('/', savePrice);
+prices.put('/:id', savePrice);
+prices.delete('/:id', async (req, res, next) => {
+  try {
+    await db.execute('DELETE FROM TailorDefaultPrice WHERE id=?', [req.params.id]);
+    res.sendStatus(204);
+  } catch (error) { next(error); }
+});
+
 router.get('/:id', protect, requirePermission('tailorsPayment'), async (req, res, next) => {
   try {
     await ensureTables().catch(() => {});

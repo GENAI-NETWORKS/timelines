@@ -13,6 +13,7 @@ import { searchCustomers } from '../../api/customers';
 import { getTailoringOrder, getTailoringOrders } from '../../api/tailoringOrders';
 import { getItemMeta } from '../Customer/components/ParticularRow';
 import Modal from '../../components/UI/Modal';
+import { DefaultPricePicker } from './DefaultPrices';
 import ConfirmModal from '../../components/UI/ConfirmModal';
 import toast from 'react-hot-toast';
 
@@ -501,6 +502,7 @@ function EntryModalForm({ value, onChange, onSubmit, onCancel, onDelete, loading
             onChange={e => onChange({ ...value, amount: e.target.value })}
             required
           />
+          <DefaultPricePicker onPick={amount => onChange({ ...value, amount })} />
         </div>
 
         {/* Item */}
