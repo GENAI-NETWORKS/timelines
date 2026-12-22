@@ -353,6 +353,17 @@ router.post('/', protect, requirePermission('orders'), async (req, res, next) =>
   try {
     await conn.beginTransaction();
     const { customerId, customerName, customerPhone, customerAddress, orderDate, deliveryDate, notes, bagNo, bagName, orderNo, assignedToId = '', assignedToName = '', entryByName = '' } = req.body;
+    const trimmedBagNo = bagNo ? String(bagNo).trim() : '';
+    if (trimmedBagNo) {
+      const [dupBag] = await conn.query(
+        `SELECT id FROM TailoringOrder WHERE LOWER(TRIM(bagNo)) = LOWER(?) LIMIT 1`,
+        [trimmedBagNo]
+      );
+      if (dupBag.length > 0) {
+        await conn.rollback();
+        return res.status(400).json({ message: 'This bag no is already stored.' });
+      }
+    }
     let resolvedCustomerId = customerId;
 
     if (!customerId && customerName) {
