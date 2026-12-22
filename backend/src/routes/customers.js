@@ -22,17 +22,23 @@ async function generateCustomerId() {
 router.get('/search', protect, async (req, res, next) => {
   try {
     const { q = '', limit = 100 } = req.query;
-    let query = `SELECT customerId, name, phone, address, email FROM Customer`;
+    let query = `
+      SELECT c.customerId, c.name, c.phone, c.address, c.email,
+             (SELECT GROUP_CONCAT(DISTINCT t.bagNo SEPARATOR ', ')
+              FROM TailoringOrder t
+              WHERE t.customerId = c.customerId AND t.bagNo IS NOT NULL AND t.bagNo != '') as bagNo
+      FROM Customer c
+    `;
     let params = [];
     if (q) {
-      query += ` WHERE name LIKE ? OR phone LIKE ? OR customerId LIKE ? OR customerId IN (
+      query += ` WHERE c.name LIKE ? OR c.phone LIKE ? OR c.customerId LIKE ? OR c.customerId IN (
         SELECT customerId FROM TailoringOrder WHERE bagNo LIKE ?
       )`;
       const likeQ = `%${q}%`;
       params = [likeQ, likeQ, likeQ, likeQ];
     }
     const maxLimit = Math.min(parseInt(limit) || 100, 500);
-    query += ` ORDER BY customerId DESC LIMIT ?`;
+    query += ` ORDER BY c.customerId DESC LIMIT ?`;
     params.push(maxLimit);
     const [customers] = await db.query(query, params);
     res.json(customers);

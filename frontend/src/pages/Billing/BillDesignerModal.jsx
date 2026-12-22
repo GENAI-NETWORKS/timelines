@@ -1668,7 +1668,7 @@ export default function BillDesignerModal({
                 <input
                   type="text"
                   className="input pl-8 pr-8 text-xs bg-white"
-                  placeholder="Search order by Order No (ORD-...), customer name, or phone to auto-generate bill..."
+                  placeholder="Search order by Order No (ORD-...), Bag No, customer name, or phone..."
                   value={orderSearch}
                   onFocus={() => setOrderDropdownOpen(true)}
                   onChange={(e) => {
