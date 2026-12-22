@@ -2,7 +2,7 @@ import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, ShoppingBag, QrCode, LogOut, Wallet, Package,
-  Menu, UserCheck, ShieldCheck, History
+  Scissors, Menu, UserCheck, ShieldCheck, History
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { logout } from '../../api/auth';
