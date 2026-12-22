@@ -13,7 +13,7 @@ import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 
 import {
-  createTailoringOrder, getTailoringOrder, getDeliveryCapacity,
+  createTailoringOrder, getTailoringOrder, getDeliveryCapacity, checkBagNo,
   updateTailoringOrder, submitTailoringOrder, assignTailoringOrder,
   addOrderItem, updateOrderItem, deleteOrderItem, saveItemCanvas,
 } from '../../api/tailoringOrders';
@@ -47,6 +47,7 @@ function CustomerStep({ onOrderCreated }) {
     entryByName: '',
   });
   const [creating, setCreating] = useState(false);
+  const [bagExists, setBagExists] = useState(false);
   const [deliveryCapacity, setDeliveryCapacity] = useState(null);
   const deliveryDate = newForm.deliveryDate;
   const debounceRef = useRef(null);
@@ -92,6 +93,24 @@ function CustomerStep({ onOrderCreated }) {
     return () => document.removeEventListener('mousedown', h);
   }, []);
 
+  useEffect(() => {
+    const trimmed = newForm.bagNo.trim();
+    if (!trimmed) {
+      setBagExists(false);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await checkBagNo(trimmed);
+        if (active) setBagExists(Boolean(res.data?.exists));
+      } catch {
+        if (active) setBagExists(false);
+      }
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [newForm.bagNo]);
+
   const handleCreate = async () => {
     const name    = mode === 'new' ? newForm.name.trim()    : selected?.name;
     const phone   = mode === 'new' ? newForm.phone.trim()   : selected?.phone;
@@ -103,6 +122,7 @@ function CustomerStep({ onOrderCreated }) {
     if (!phone && mode === 'new') { toast.error('Phone number is required.'); return; }
     if (!od)    { toast.error('Order date is required.'); return; }
     if (!dd)    { toast.error('Expected delivery date is required.'); return; }
+    if (bagExists) { toast.error('Bag no already exist.'); return; }
 
     setCreating(true);
     try {
@@ -155,8 +175,14 @@ function CustomerStep({ onOrderCreated }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
         <div>
           <label className="label">Bag No</label>
-          <input id="bag-no" className="input" placeholder="e.g. B001" value={newForm.bagNo}
-            onChange={e => setNewForm(f => ({ ...f, bagNo: e.target.value }))} />
+          <input id="bag-no" className={`input ${bagExists ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-200' : ''}`} placeholder="e.g. B001" value={newForm.bagNo}
+            onChange={e => {
+              setBagExists(false);
+              setNewForm(f => ({ ...f, bagNo: e.target.value }));
+            }} />
+          {bagExists && (
+            <p className="mt-1 text-xs font-semibold text-rose-600">Bag no already exist</p>
+          )}
         </div>
         <div>
           <label className="label uppercase">Bag Name</label>

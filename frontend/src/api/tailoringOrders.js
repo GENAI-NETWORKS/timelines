@@ -32,6 +32,8 @@ const parseRes = (res) => {
 export const getTailoringOrders = (params, signal) => api.get('/tailoring-orders', { params, signal });
 export const getDeliveryCapacity = (deliveryDate, signal) =>
   api.get('/tailoring-orders/delivery-capacity', { params: { deliveryDate }, signal });
+export const checkBagNo = (bagNo) =>
+  api.get('/tailoring-orders/check-bag', { params: { bagNo } });
 export const getTailoringOrder = (id, signal) => api.get(`/tailoring-orders/${id}`, { signal }).then(parseRes);
 export const createTailoringOrder = (data) => api.post('/tailoring-orders', data).then(parseRes);
 export const updateTailoringOrder = (id, data) => api.put(`/tailoring-orders/${id}`, data).then(parseRes);

@@ -322,6 +322,18 @@ router.get('/delivery-capacity', protect, requirePermission('orders'), async (re
   } catch (err) { next(err); }
 });
 
+router.get('/check-bag', protect, requirePermission('orders'), async (req, res, next) => {
+  try {
+    const trimmed = req.query.bagNo ? String(req.query.bagNo).trim() : '';
+    if (!trimmed) return res.json({ exists: false });
+    const [rows] = await db.query(
+      `SELECT id FROM TailoringOrder WHERE LOWER(TRIM(bagNo)) = LOWER(?) LIMIT 1`,
+      [trimmed]
+    );
+    res.json({ exists: rows.length > 0 });
+  } catch (err) { next(err); }
+});
+
 // ── GET /api/tailoring-orders/:id ─────────────────────────────────────────
 router.get('/:id', protect, async (req, res, next) => {
   try {
