@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Scissors, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { login } from '../../api/auth';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -38,9 +38,7 @@ export default function Login() {
       <div className="w-full max-w-md animate-slide-up relative">
         {/* Logo */}
         <div className="text-center mb-8">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-brand flex items-center justify-center mx-auto mb-4 shadow-brand">
-            <Scissors className="w-8 h-8 text-gray-900" />
-          </div>
+          <img src="/software-logo.png" alt="Timelines Costume Designers logo" className="w-24 h-24 rounded-2xl object-cover mx-auto mb-4 shadow-brand" />
           <h1 className="font-display font-bold text-3xl text-gray-900">Timelines</h1>
           <p className="text-gray-600 mt-1">Costume Designers - Admin Panel</p>
         </div>

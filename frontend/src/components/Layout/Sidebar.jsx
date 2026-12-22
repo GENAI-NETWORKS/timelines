@@ -2,7 +2,7 @@ import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, ShoppingBag, QrCode, LogOut, Wallet, Package,
-  Scissors, Menu, UserCheck, ShieldCheck, History
+  Menu, UserCheck, ShieldCheck, History
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { logout } from '../../api/auth';
@@ -44,14 +44,20 @@ export default function Sidebar({ open, onToggle }) {
     `}>
       {/* Header — Hamburger button replaces the scissor logo */}
       <div className={`flex items-center h-16 border-b border-surface-border px-3.5 ${open ? 'gap-3' : 'justify-center'}`}>
+        <div className={`w-9 h-9 rounded-xl overflow-hidden bg-gray-950 flex items-center justify-center shadow-brand flex-shrink-0 ${!open ? 'cursor-pointer' : ''}`}>
+          {open ? (
+            <img src="/software-logo.png" alt="Timelines Costume Designers logo" className="w-full h-full object-cover" />
+          ) : (
         <button
           onClick={onToggle}
           type="button"
           className="w-9 h-9 rounded-xl bg-gradient-brand flex items-center justify-center shadow-brand flex-shrink-0 hover:opacity-90 active:scale-95 transition-all cursor-pointer"
           title={open ? "Collapse sidebar" : "Expand sidebar"}
         >
-          <Menu className="w-5 h-5 text-gray-900" />
+          <Menu className="w-5 h-5 text-white" />
         </button>
+          )}
+        </div>
         {open && (
           <div className="overflow-hidden min-w-0">
             <h1 className="font-display font-bold text-gray-900 text-sm leading-tight truncate">Timelines</h1>

@@ -74,7 +74,8 @@ function CustomerSelectDropdown({
       (c) =>
         (c.name && c.name.toLowerCase().includes(q)) ||
         (c.phone && c.phone.includes(q)) ||
-        (c.customerId && c.customerId.toLowerCase().includes(q))
+        (c.customerId && c.customerId.toLowerCase().includes(q)) ||
+        (c.bagNo && c.bagNo.toLowerCase().includes(q))
     );
   }, [customers, search]);
 
@@ -178,7 +179,7 @@ function CustomerSelectDropdown({
                 ref={searchInputRef}
                 type="text"
                 className="w-full text-xs bg-white border border-gray-200 rounded-lg pl-8 pr-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-purple-400"
-                placeholder="Search by name, phone, or ID..."
+                placeholder="Search by name, phone, ID, or bag no..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => {
@@ -255,6 +256,11 @@ function CustomerSelectDropdown({
                         {c.customerId && (
                           <span className="bg-gray-100 text-gray-600 px-1 py-0.2 rounded text-[9px]">
                             {c.customerId}
+                          </span>
+                        )}
+                        {c.bagNo && (
+                          <span className="bg-purple-50 text-purple-700 px-1 py-0.2 rounded text-[9px]">
+                            Bag {c.bagNo}
                           </span>
                         )}
                       </div>

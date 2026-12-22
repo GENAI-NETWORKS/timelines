@@ -25,9 +25,11 @@ router.get('/search', protect, async (req, res, next) => {
     let query = `SELECT customerId, name, phone, address, email FROM Customer`;
     let params = [];
     if (q) {
-      query += ` WHERE name LIKE ? OR phone LIKE ? OR customerId LIKE ?`;
+      query += ` WHERE name LIKE ? OR phone LIKE ? OR customerId LIKE ? OR customerId IN (
+        SELECT customerId FROM TailoringOrder WHERE bagNo LIKE ?
+      )`;
       const likeQ = `%${q}%`;
-      params = [likeQ, likeQ, likeQ];
+      params = [likeQ, likeQ, likeQ, likeQ];
     }
     const maxLimit = Math.min(parseInt(limit) || 100, 500);
     query += ` ORDER BY customerId DESC LIMIT ?`;
