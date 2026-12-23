@@ -152,7 +152,7 @@ export default function SavedBillsModal({ isOpen, onClose }) {
             <input
               type="text"
               className="input pl-9 text-xs w-full bg-white shadow-sm"
-              placeholder="Search by Bill No, customer name or phone..."
+              placeholder="Search by Bill No, Bag No, customer name or phone..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />

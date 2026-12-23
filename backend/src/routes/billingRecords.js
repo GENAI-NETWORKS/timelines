@@ -289,9 +289,25 @@ router.get('/', protect, requireBillingAccess, async (req, res, next) => {
     const params = [];
 
     if (search) {
-      conditions.push('(billNo LIKE ? OR customerName LIKE ? OR customerPhone LIKE ?)');
+      conditions.push(`(
+        billNo LIKE ? OR customerName LIKE ? OR customerPhone LIKE ?
+        OR customerName IN (
+          SELECT c.name FROM Customer c
+          INNER JOIN TailoringOrder t ON t.customerId = c.customerId
+          WHERE t.bagNo LIKE ?
+        )
+        OR (customerPhone != '' AND customerPhone IN (
+          SELECT c.phone FROM Customer c
+          INNER JOIN TailoringOrder t ON t.customerId = c.customerId
+          WHERE t.bagNo LIKE ?
+        ))
+        OR EXISTS (
+          SELECT 1 FROM TailoringOrder t
+          WHERE t.bagNo LIKE ? AND t.orderNo != '' AND items LIKE CONCAT('%', t.orderNo, '%')
+        )
+      )`);
       const like = `%${search}%`;
-      params.push(like, like, like);
+      params.push(like, like, like, like, like, like);
     }
     if (paymentMode) {
       conditions.push('LOWER(paymentMode) = LOWER(?)');
