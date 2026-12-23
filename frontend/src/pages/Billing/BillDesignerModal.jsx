@@ -18,6 +18,23 @@ import { getItemMeta } from '../Customer/components/ParticularRow';
 import toast from 'react-hot-toast';
 
 const HISTORY_KEY = 'timelines_billing_history';
+const BILL_SETTINGS_KEY = 'timelines_bill_settings';
+
+const DEFAULT_STORE_INFO = {
+  name: 'TIMELINES COSTUME DESIGNERS',
+  tagline: 'Boutique & Tailoring Studio',
+  address: 'No. 12, Fashion Street, Main Road',
+  phone: '+91 98765 43210',
+};
+
+function loadSavedBillSettings() {
+  try {
+    const raw = localStorage.getItem(BILL_SETTINGS_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 const THERMAL_FONT_FAMILY = 'Arial, Helvetica, sans-serif';
 
 function stripGeneratedOrderNote(item) {
@@ -284,12 +301,12 @@ export default function BillDesignerModal({
   onClose,
   onBillSaved = null,
 }) {
+  const savedSettings = useMemo(() => loadSavedBillSettings(), []);
+
   // Store & Branding Settings
   const [storeInfo, setStoreInfo] = useState(() => ({
-    name: 'TIMELINES COSTUME DESIGNERS',
-    tagline: 'Boutique & Tailoring Studio',
-    address: 'No. 12, Fashion Street, Main Road',
-    phone: '+91 98765 43210',
+    ...DEFAULT_STORE_INFO,
+    ...(savedSettings?.storeInfo || {}),
   }));
 
   const { user } = useAuth();
@@ -307,14 +324,14 @@ export default function BillDesignerModal({
   });
   const [cashier, setCashier] = useState(() => user?.name || editRecord?.cashier || 'Admin');
   const [panelUsers, setPanelUsers] = useState([]);
-  const [billTitle, setBillTitle] = useState(() => editRecord?.billTitle || 'RETAIL CASH MEMO / BILL');
+  const [billTitle, setBillTitle] = useState(() => editRecord?.billTitle || savedSettings?.billTitle || 'RETAIL CASH MEMO / BILL');
   const [customerName, setCustomerName] = useState(() => editRecord?.customerName || 'Walk-in Customer');
   const [customerPhone, setCustomerPhone] = useState(() => editRecord?.customerPhone || '');
   const [customerAddress, setCustomerAddress] = useState(() => editRecord?.customerAddress || '');
   const [paymentMode, setPaymentMode] = useState(() => editRecord?.paymentMode || 'Cash');
   const [cashTendered, setCashTendered] = useState('');
-  const [footerNotes, setFooterNotes] = useState('Thank you for shopping with us! Please visit again.');
-  const [termsText, setTermsText] = useState('Goods once sold cannot be returned without bill.');
+  const [footerNotes, setFooterNotes] = useState(() => savedSettings?.footerNotes ?? 'Thank you for shopping with us! Please visit again.');
+  const [termsText, setTermsText] = useState(() => savedSettings?.termsText ?? 'Goods once sold cannot be returned without bill.');
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -382,14 +399,47 @@ export default function BillDesignerModal({
       .catch(() => {});
   }, []);
 
-  // Paper Size: Defaults to A4 (Fit to Paper)
-  const [paperSize, setPaperSize] = useState('a4'); // 'a4' (Fit to Paper), 'a5' (Half Sheet), 'thermal' (80mm Roll)
+  // Paper Size: Defaults to saved setting or A4 (Fit to Paper)
+  const [paperSize, setPaperSize] = useState(() => savedSettings?.paperSize || 'a4'); // 'a4' (Fit to Paper), 'a5' (Half Sheet), 'thermal' (80mm Roll)
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const [showStoreHeader, setShowStoreHeader] = useState(true);
-  const [showCustomerDetails, setShowCustomerDetails] = useState(true);
-  const [showTaxBreakup, setShowTaxBreakup] = useState(true);
-  const [showWords, setShowWords] = useState(true);
+  const [showStoreHeader, setShowStoreHeader] = useState(() => savedSettings?.showStoreHeader ?? true);
+  const [showCustomerDetails, setShowCustomerDetails] = useState(() => savedSettings?.showCustomerDetails ?? true);
+  const [showTaxBreakup, setShowTaxBreakup] = useState(() => savedSettings?.showTaxBreakup ?? true);
+  const [showWords, setShowWords] = useState(() => savedSettings?.showWords ?? true);
+
+  const handleSaveBillSettings = () => {
+    try {
+      localStorage.setItem(BILL_SETTINGS_KEY, JSON.stringify({
+        storeInfo,
+        billTitle,
+        termsText,
+        footerNotes,
+        paperSize,
+        showStoreHeader,
+        showCustomerDetails,
+        showTaxBreakup,
+        showWords,
+      }));
+      toast.success('Store & bill settings saved as default for all new bills!');
+    } catch {
+      toast.error('Could not save settings');
+    }
+  };
+
+  const handleResetBillSettings = () => {
+    localStorage.removeItem(BILL_SETTINGS_KEY);
+    setStoreInfo(DEFAULT_STORE_INFO);
+    setBillTitle('RETAIL CASH MEMO / BILL');
+    setTermsText('Goods once sold cannot be returned without bill.');
+    setFooterNotes('Thank you for shopping with us! Please visit again.');
+    setPaperSize('a4');
+    setShowStoreHeader(true);
+    setShowCustomerDetails(true);
+    setShowTaxBreakup(true);
+    setShowWords(true);
+    toast.success('Restored default store & bill settings');
+  };
 
   // Discount (flat ₹ or %)
   const [discountVal, setDiscountVal] = useState(() => Number(editRecord?.discountAmount) || 0);
@@ -1454,8 +1504,27 @@ export default function BillDesignerModal({
         {/* Collapsible Store & Invoice Settings Panel */}
         {showSettings && (
           <div className="p-4 bg-gray-50 border border-gray-200 rounded-xl space-y-4 animate-fade-in text-xs">
-            <div className="font-bold text-gray-900 text-sm flex items-center gap-1.5">
-              <Store className="w-4 h-4 text-brand-600" /> Store & Bill Header Configuration
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="font-bold text-gray-900 text-sm flex items-center gap-1.5">
+                <Store className="w-4 h-4 text-brand-600" /> Store & Bill Header Configuration
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleResetBillSettings}
+                  className="btn-sm btn-ghost text-gray-600 hover:bg-gray-200 text-xs"
+                  title="Restore default store & bill settings"
+                >
+                  Reset Defaults
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveBillSettings}
+                  className="btn-sm bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1.5 shadow-sm"
+                >
+                  <Check className="w-3.5 h-3.5" /> Save Settings as Default
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
