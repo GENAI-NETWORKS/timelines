@@ -652,37 +652,61 @@ export default function BillDesignerModal({
   };
 
   const mapOrderToBillItems = (order) => {
-    return (order.items || []).map((item, idx) => {
+    const result = [];
+    const ts = Date.now();
+
+    (order.items || []).forEach((item, idx) => {
       const baseMeta = getItemMeta(item.itemType);
       const customCfg = item.customConfig || item.details?.customConfig;
       const meta = customCfg ? { ...baseMeta, ...customCfg } : baseMeta;
       const displayName = item.customName || item.details?.customName || meta.label || 'Tailoring Item';
       const subs = Array.isArray(item.subItems) ? item.subItems : [];
-      const qty = Number(item.quantity) || subs.length || 1;
+      const orderNo = order.orderNo || '';
+      const baseId = `order_item_${item.id || idx}_${ts}`;
 
-      let itemTotal = 0;
-      subs.forEach((sub) => {
-        itemTotal += parseFloat(sub.price || 0);
-        if (sub.source !== 'CUSTOMER') itemTotal += parseFloat(sub.sourcePrice || 0);
-        if (meta.hasLining && sub.liningSource !== 'CUSTOMER') {
-          itemTotal += parseFloat(sub.liningPrice || 0);
+      const pushEntry = (label, price, suffix, qty = 1) => {
+        result.push({
+          id: `${baseId}_${suffix}_${Math.random().toString(36).slice(2, 5)}`,
+          productId: null,
+          barcode: orderNo,
+          orderNo,
+          name: label,
+          note: '',
+          quantity: qty,
+          price: Number(price.toFixed(2)),
+        });
+      };
+
+      const startLen = result.length;
+
+      subs.forEach((sub, sIdx) => {
+        const subSuffix = subs.length > 1 ? ` ${sIdx + 1}` : '';
+        const stitchingPrice = parseFloat(sub.price || 0);
+        const sourcePrice = sub.source !== 'CUSTOMER' ? parseFloat(sub.sourcePrice || 0) : 0;
+        const liningPrice = meta.hasLining && sub.liningSource !== 'CUSTOMER' ? parseFloat(sub.liningPrice || 0) : 0;
+        const aariPrice = parseFloat(sub.aryaWorkPrice || 0);
+
+        if (stitchingPrice > 0) {
+          pushEntry(`${displayName}${subSuffix}`, stitchingPrice, `s${sIdx}_stitch`);
         }
-        itemTotal += parseFloat(sub.aryaWorkPrice || 0);
+        if (sourcePrice > 0) {
+          pushEntry(`${displayName}${subSuffix} - Material`, sourcePrice, `s${sIdx}_source`);
+        }
+        if (liningPrice > 0) {
+          pushEntry(`${displayName}${subSuffix} - Lining`, liningPrice, `s${sIdx}_lining`);
+        }
+        if (aariPrice > 0) {
+          pushEntry(`${displayName}${subSuffix} - Aari Work`, aariPrice, `s${sIdx}_aari`);
+        }
       });
 
-      const unitPrice = qty > 0 ? Number((itemTotal / qty).toFixed(2)) : 0;
-
-      return {
-        id: `order_item_${item.id || idx}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-        productId: null,
-        barcode: order.orderNo || '',
-        orderNo: order.orderNo || '',
-        name: displayName,
-        note: '',
-        quantity: qty,
-        price: unitPrice,
-      };
+      if (result.length === startLen) {
+        const qty = Number(item.quantity) || subs.length || 1;
+        pushEntry(displayName, 0, 'zero', qty);
+      }
     });
+
+    return result;
   };
 
   // Auto-generate bill items & customer info from a TailoringOrder
