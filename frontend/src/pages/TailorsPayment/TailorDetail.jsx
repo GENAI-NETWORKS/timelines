@@ -7,6 +7,7 @@ import {
 import {
   getTailorStaffMember,
   getWorkEntries, createWorkEntry, updateWorkEntry, deleteWorkEntry,
+  getAdvancePayments, createAdvancePayment, deleteAdvancePayment,
   getPaymentHistory, savePaymentHistory
 } from '../../api/tailorStaff';
 import { searchCustomers } from '../../api/customers';
@@ -652,10 +653,17 @@ export default function TailorDetail() {
 
   const [staff,         setStaff]         = useState(null);
   const [entries,       setEntries]       = useState([]);
+  const [advances,      setAdvances]      = useState([]);
+  const [totalAdvance,  setTotalAdvance]  = useState(0);
   const [history,       setHistory]       = useState([]);
   const [totalEarned,   setTotalEarned]   = useState(0);
   const [loading,       setLoading]       = useState(true);
   const [savingPayment, setSavingPayment] = useState(false);
+
+  // Advance payment form state
+  const [showAdvanceForm, setShowAdvanceForm] = useState(false);
+  const [advanceForm, setAdvanceForm] = useState({ advanceDate: today(), amount: '', notes: '' });
+  const [savingAdvance, setSavingAdvance] = useState(false);
 
   // From Date to To Date filter
   const [fromDate, setFromDate] = useState(startOfMonth);
@@ -677,13 +685,18 @@ export default function TailorDetail() {
       .catch(() => { toast.error('Employee not found.'); navigate('/tailors-payment'); });
   }, [staffId, navigate]);
 
-  // ── Load entries for selected date range ──────────────────────────────────
+  // ── Load entries & advances for selected date range ───────────────────────
   const loadEntries = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await getWorkEntries(staffId, { fromDate, toDate });
-      setEntries(res.data.entries || []);
-      setTotalEarned(res.data.totalEarned || 0);
+      const [entriesRes, advRes] = await Promise.all([
+        getWorkEntries(staffId, { fromDate, toDate }),
+        getAdvancePayments(staffId, { fromDate, toDate }),
+      ]);
+      setEntries(entriesRes.data.entries || []);
+      setTotalEarned(entriesRes.data.totalEarned || 0);
+      setAdvances(advRes.data.advances || []);
+      setTotalAdvance(advRes.data.totalAdvance || 0);
     } catch {
       toast.error('Failed to load work entries.');
     } finally {
@@ -786,21 +799,65 @@ export default function TailorDetail() {
     setModal('edit');
   };
 
+  const netPayable = Math.max(0, totalEarned - totalAdvance);
+
+  // ── Add Advance Payment ────────────────────────────────────────────────────
+  const handleAddAdvance = async (e) => {
+    e.preventDefault();
+    const amt = parseFloat(advanceForm.amount);
+    if (isNaN(amt) || amt <= 0) {
+      toast.error('Enter a valid advance amount.');
+      return;
+    }
+    setSavingAdvance(true);
+    try {
+      await createAdvancePayment(staffId, {
+        advanceDate: advanceForm.advanceDate || today(),
+        amount: amt,
+        notes: advanceForm.notes.trim(),
+      });
+      toast.success(`Advance of ₹${fmt(amt)} recorded!`);
+      setAdvanceForm({ advanceDate: today(), amount: '', notes: '' });
+      setShowAdvanceForm(false);
+      loadEntries();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to save advance payment.');
+    } finally {
+      setSavingAdvance(false);
+    }
+  };
+
+  // ── Delete Advance Payment ─────────────────────────────────────────────────
+  const handleDeleteAdvance = async (advanceId) => {
+    try {
+      await deleteAdvancePayment(staffId, advanceId);
+      toast.success('Advance removed.');
+      loadEntries();
+    } catch {
+      toast.error('Failed to remove advance.');
+    }
+  };
+
   // ── Save Payment Details ────────────────────────────────────────────────────
   const handleSavePayment = async () => {
-    if (totalEarned <= 0) {
+    if (totalEarned <= 0 && totalAdvance <= 0) {
       toast.error('No earnings to save for this date range.');
       return;
     }
     setSavingPayment(true);
     const periodLabel = fromDate === toDate ? fromDate : `${fromDate} to ${toDate}`;
+    const noteText = totalAdvance > 0
+      ? `Earned ₹${fmt(totalEarned)} · Advance -₹${fmt(totalAdvance)}`
+      : '';
     try {
       await savePaymentHistory(staffId, {
-        monthYear:   periodLabel,
-        totalAmount: totalEarned,
-        notes:       '',
+        monthYear:     periodLabel,
+        totalAmount:   netPayable,
+        advanceAmount: totalAdvance,
+        netPayable,
+        notes:         noteText,
       });
-      toast.success(`Payment of ₹${fmt(totalEarned)} saved (${periodLabel})!`);
+      toast.success(`Payment of ₹${fmt(netPayable)} saved (${periodLabel})!`);
       loadHistory();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to save payment.');
@@ -1054,6 +1111,96 @@ export default function TailorDetail() {
             )}
           </div>
 
+          {/* Advance Payments */}
+          <div className="card p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                Advance Payments
+              </h4>
+              <button
+                type="button"
+                onClick={() => setShowAdvanceForm(v => !v)}
+                className="text-xs font-semibold text-purple-600 hover:text-purple-800 flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> {showAdvanceForm ? 'Cancel' : 'Add Advance'}
+              </button>
+            </div>
+
+            {showAdvanceForm && (
+              <form onSubmit={handleAddAdvance} className="mb-3 p-3 bg-amber-50/70 border border-amber-200 rounded-xl space-y-2.5 text-xs">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-gray-600 mb-1">Date</label>
+                  <input
+                    type="date"
+                    className="input text-xs py-1.5"
+                    value={advanceForm.advanceDate}
+                    onChange={e => setAdvanceForm(f => ({ ...f, advanceDate: e.target.value }))}
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-gray-600 mb-1">Advance Amount (₹) *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="0.01"
+                    className="input text-xs py-1.5 font-mono font-bold"
+                    placeholder="e.g. 200"
+                    value={advanceForm.amount}
+                    onChange={e => setAdvanceForm(f => ({ ...f, amount: e.target.value }))}
+                    required
+                    autoFocus
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-gray-600 mb-1">Notes (Optional)</label>
+                  <input
+                    type="text"
+                    className="input text-xs py-1.5"
+                    placeholder="e.g. Cash advance"
+                    value={advanceForm.notes}
+                    onChange={e => setAdvanceForm(f => ({ ...f, notes: e.target.value }))}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingAdvance}
+                  className="w-full btn bg-amber-600 hover:bg-amber-700 text-white text-xs py-2 font-semibold"
+                >
+                  {savingAdvance ? 'Saving…' : 'Save Advance'}
+                </button>
+              </form>
+            )}
+
+            {advances.length === 0 ? (
+              <p className="text-xs text-gray-400 italic">No advance given in this period.</p>
+            ) : (
+              <div className="space-y-2 max-h-48 overflow-y-auto">
+                {advances.map(adv => (
+                  <div key={adv.id} className="flex items-center justify-between bg-amber-50/50 border border-amber-100 rounded-lg px-3 py-2">
+                    <div className="min-w-0 pr-2">
+                      <div className="text-xs font-semibold text-gray-700">
+                        {adv.advanceDate ? new Date(adv.advanceDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : ''}
+                      </div>
+                      {adv.notes && <div className="text-[11px] text-gray-500 truncate">{adv.notes}</div>}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-bold text-rose-600 text-xs font-mono">-₹{fmt(adv.amount)}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAdvance(adv.id)}
+                        className="p-1 rounded text-gray-400 hover:text-rose-600 hover:bg-rose-50"
+                        title="Remove advance"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Payment Calculation */}
           <div className="card p-5">
             <h4 className="text-xs font-bold uppercase tracking-wider text-gray-500 mb-4">Payment Calculation</h4>
@@ -1063,15 +1210,30 @@ export default function TailorDetail() {
                 <span className="text-gray-600">Total Entries</span>
                 <span className="font-semibold text-gray-800">{entries.length}</span>
               </div>
-              <div className="flex justify-between items-center text-sm border-t border-gray-100 pt-2.5">
-                <span className="font-bold text-gray-900">Total Earned</span>
-                <span className="font-black text-gray-900 text-lg font-mono">₹{fmt(totalEarned)}</span>
+              <div className="flex justify-between items-center text-sm">
+                <span className="text-gray-600">Total Earned</span>
+                <span className="font-semibold text-gray-900 font-mono">₹{fmt(totalEarned)}</span>
               </div>
+              {totalAdvance > 0 && (
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-rose-600 font-medium">Advance Paid</span>
+                  <span className="font-bold text-rose-600 font-mono">- ₹{fmt(totalAdvance)}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-center text-sm border-t border-gray-100 pt-2.5">
+                <span className="font-bold text-gray-900">Net Payable</span>
+                <span className="font-black text-purple-700 text-lg font-mono">₹{fmt(netPayable)}</span>
+              </div>
+              {totalAdvance > totalEarned && (
+                <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                  Advance exceeds earned amount by ₹{fmt(totalAdvance - totalEarned)}.
+                </p>
+              )}
             </div>
 
             <button
               onClick={handleSavePayment}
-              disabled={savingPayment || totalEarned <= 0}
+              disabled={savingPayment || (totalEarned <= 0 && totalAdvance <= 0)}
               className="mt-5 w-full btn bg-purple-600 hover:bg-purple-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white flex items-center justify-center gap-2 py-3 font-semibold"
             >
               {savingPayment

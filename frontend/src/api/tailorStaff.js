@@ -28,6 +28,11 @@ export const updateWorkEntry = (staffId, entryId, data) => {
 
 export const deleteWorkEntry = (staffId, entryId) => api.delete(`/tailor-staff/${staffId}/entries/${entryId}`);
 
+// Advance payments
+export const getAdvancePayments   = (staffId, params) => api.get(`/tailor-staff/${staffId}/advances`, { params });
+export const createAdvancePayment = (staffId, data)   => api.post(`/tailor-staff/${staffId}/advances`, data);
+export const deleteAdvancePayment = (staffId, advanceId) => api.delete(`/tailor-staff/${staffId}/advances/${advanceId}`);
+
 // Payment history
 export const getPaymentHistory  = (staffId) => api.get(`/tailor-staff/${staffId}/payment-history`);
 export const savePaymentHistory = (staffId, data) => api.post(`/tailor-staff/${staffId}/payment-history`, data);

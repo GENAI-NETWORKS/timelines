@@ -77,14 +77,37 @@ const ensureTables = initializeOnce(async () => {
 
   await db.query(`
     CREATE TABLE IF NOT EXISTS TailorPaymentHistory (
-      id          VARCHAR(64)   PRIMARY KEY,
-      staffId     VARCHAR(64)   NOT NULL,
-      monthYear   VARCHAR(7)    NOT NULL,
-      totalAmount DECIMAL(12,2) DEFAULT 0,
-      notes       TEXT,
-      savedAt     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      id            VARCHAR(64)   PRIMARY KEY,
+      staffId       VARCHAR(64)   NOT NULL,
+      monthYear     VARCHAR(50)   NOT NULL,
+      totalAmount   DECIMAL(12,2) DEFAULT 0,
+      advanceAmount DECIMAL(12,2) DEFAULT 0,
+      netPayable    DECIMAL(12,2) DEFAULT 0,
+      notes         TEXT,
+      savedAt       DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_staffId   (staffId),
       INDEX idx_monthYear (monthYear)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  `);
+
+  for (const col of [
+    "ALTER TABLE TailorPaymentHistory ADD COLUMN advanceAmount DECIMAL(12,2) DEFAULT 0",
+    "ALTER TABLE TailorPaymentHistory ADD COLUMN netPayable DECIMAL(12,2) DEFAULT 0",
+  ]) {
+    try { await db.query(col); } catch (_) {}
+  }
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS TailorAdvancePayment (
+      id          VARCHAR(64)   PRIMARY KEY,
+      staffId     VARCHAR(64)   NOT NULL,
+      advanceDate DATE          NOT NULL,
+      amount      DECIMAL(12,2) NOT NULL DEFAULT 0,
+      notes       VARCHAR(500)  DEFAULT '',
+      createdAt   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updatedAt   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_staffId     (staffId),
+      INDEX idx_advanceDate (advanceDate)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
   `);
 });
@@ -234,6 +257,7 @@ router.delete('/:id', protect, requirePermission('tailorsPayment'), async (req, 
     const [rows] = await db.query('SELECT id FROM TailorStaff WHERE id = ?', [req.params.id]);
     if (!rows.length) return res.status(404).json({ message: 'Staff not found.' });
     await db.execute('DELETE FROM TailorWorkEntry       WHERE staffId = ?', [req.params.id]);
+    await db.execute('DELETE FROM TailorAdvancePayment  WHERE staffId = ?', [req.params.id]);
     await db.execute('DELETE FROM TailorPaymentHistory WHERE staffId = ?', [req.params.id]);
     await db.execute('DELETE FROM TailorStaff           WHERE id      = ?', [req.params.id]);
     res.json({ success: true });
@@ -377,6 +401,74 @@ router.delete('/:id/entries/:entryId', protect, requirePermission('tailorsPaymen
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// ADVANCE PAYMENTS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// GET /api/tailor-staff/:id/advances?fromDate=YYYY-MM-DD&toDate=YYYY-MM-DD
+router.get('/:id/advances', protect, requirePermission('tailorsPayment'), async (req, res, next) => {
+  try {
+    await ensureTables().catch(() => {});
+    const { fromDate, toDate, startDate, endDate } = req.query;
+    const from = fromDate || startDate;
+    const to   = toDate   || endDate;
+
+    let where = 'WHERE staffId = ?';
+    const params = [req.params.id];
+    if (from && to) {
+      where += ' AND DATE(advanceDate) >= ? AND DATE(advanceDate) <= ?';
+      params.push(from, to);
+    } else if (from) {
+      where += ' AND DATE(advanceDate) >= ?';
+      params.push(from);
+    } else if (to) {
+      where += ' AND DATE(advanceDate) <= ?';
+      params.push(to);
+    }
+
+    const [advances] = await db.query(
+      `SELECT * FROM TailorAdvancePayment ${where} ORDER BY advanceDate DESC, createdAt DESC`,
+      params
+    );
+    const [[{ totalAdvance }]] = await db.query(
+      `SELECT COALESCE(SUM(amount), 0) AS totalAdvance FROM TailorAdvancePayment ${where}`,
+      params
+    );
+    res.json({ advances, totalAdvance: parseFloat(totalAdvance) });
+  } catch (err) { next(err); }
+});
+
+// POST /api/tailor-staff/:id/advances
+router.post('/:id/advances', protect, requirePermission('tailorsPayment'), async (req, res, next) => {
+  try {
+    await ensureTables().catch(() => {});
+    const [staff] = await db.query('SELECT id FROM TailorStaff WHERE id = ?', [req.params.id]);
+    if (!staff.length) return res.status(404).json({ message: 'Staff not found.' });
+
+    const { advanceDate, amount, notes = '' } = req.body;
+    if (!advanceDate) return res.status(400).json({ message: 'Advance date is required.' });
+    const amt = parseFloat(amount);
+    if (isNaN(amt) || amt <= 0) return res.status(400).json({ message: 'Enter a valid advance amount greater than 0.' });
+
+    const id = uuidv4();
+    await db.execute(
+      `INSERT INTO TailorAdvancePayment (id, staffId, advanceDate, amount, notes, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, NOW(), NOW())`,
+      [id, req.params.id, advanceDate, amt, String(notes || '').trim()]
+    );
+    const [rows] = await db.query('SELECT * FROM TailorAdvancePayment WHERE id = ?', [id]);
+    res.status(201).json(rows[0]);
+  } catch (err) { next(err); }
+});
+
+// DELETE /api/tailor-staff/:id/advances/:advanceId
+router.delete('/:id/advances/:advanceId', protect, requirePermission('tailorsPayment'), async (req, res, next) => {
+  try {
+    await db.execute('DELETE FROM TailorAdvancePayment WHERE id = ? AND staffId = ?', [req.params.advanceId, req.params.id]);
+    res.json({ success: true });
+  } catch (err) { next(err); }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // PAYMENT HISTORY
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -396,13 +488,18 @@ router.get('/:id/payment-history', protect, requirePermission('tailorsPayment'),
 router.post('/:id/payment-history', protect, requirePermission('tailorsPayment'), async (req, res, next) => {
   try {
     await ensureTables().catch(() => {});
-    const { monthYear, totalAmount, notes = '' } = req.body;
+    const { monthYear, totalAmount, advanceAmount = 0, netPayable, notes = '' } = req.body;
     if (!monthYear) return res.status(400).json({ message: 'monthYear (YYYY-MM) is required.' });
+
+    const total = parseFloat(totalAmount) || 0;
+    const adv   = parseFloat(advanceAmount) || 0;
+    const net   = netPayable !== undefined ? (parseFloat(netPayable) || 0) : Math.max(0, total - adv);
 
     const id = uuidv4();
     await db.execute(
-      `INSERT INTO TailorPaymentHistory (id, staffId, monthYear, totalAmount, notes, savedAt) VALUES (?,?,?,?,?,NOW())`,
-      [id, req.params.id, monthYear, parseFloat(totalAmount) || 0, notes.trim()]
+      `INSERT INTO TailorPaymentHistory (id, staffId, monthYear, totalAmount, advanceAmount, netPayable, notes, savedAt)
+       VALUES (?,?,?,?,?,?,?,NOW())`,
+      [id, req.params.id, monthYear, total, adv, net, notes.trim()]
     );
     const [rows] = await db.query('SELECT * FROM TailorPaymentHistory WHERE id = ?', [id]);
     res.status(201).json(rows[0]);
