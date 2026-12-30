@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import Modal from '../../components/UI/Modal';
 import { numberToWordsIndian, generateBillNumber, formatINR, parseScannedCode, parseProofUrls, serializeProofUrls, getBillOrderNumbers } from './billUtils';
-import { saveBillingRecord, updateBillingRecord } from '../../api/billingRecords';
+import { getBillingRecords, saveBillingRecord, updateBillingRecord } from '../../api/billingRecords';
 import { getProductByBarcode } from '../../api/billingProducts';
 import { searchCustomers } from '../../api/customers';
 import { getAssignableUsers } from '../../api/panelUsers';
@@ -474,7 +474,8 @@ export default function BillDesignerModal({
     return [];
   });
 
-  const orderNumbers = getBillOrderNumbers(items);
+  const activeItems = useMemo(() => items.filter((it) => !it.alreadyBilled), [items]);
+  const orderNumbers = getBillOrderNumbers(activeItems.length > 0 ? activeItems : items);
 
   // Product Search & Custom Item states
   const [searchQuery, setSearchQuery] = useState('');
@@ -667,6 +668,7 @@ export default function BillDesignerModal({
       const pushEntry = (label, price, suffix, qty = 1) => {
         result.push({
           id: `${baseId}_${suffix}_${Math.random().toString(36).slice(2, 5)}`,
+          orderItemKey: `${orderNo}::${item.id || idx}::${suffix}`,
           productId: null,
           barcode: orderNo,
           orderNo,
@@ -709,6 +711,55 @@ export default function BillDesignerModal({
     return result;
   };
 
+  // Mark items that were already billed in previous saved bills for the same order
+  const markAlreadyBilledItems = async (generatedItems, orderNos = []) => {
+    const uniqueOrderNos = [...new Set(orderNos.filter(Boolean))];
+    if (uniqueOrderNos.length === 0 || generatedItems.length === 0) return generatedItems;
+    try {
+      const responses = await Promise.all(
+        uniqueOrderNos.map((no) => getBillingRecords({ search: no, limit: 50 }).catch(() => null))
+      );
+      const billedByKey = new Map();
+      const billedByOrderAndName = new Map();
+
+      responses.forEach((res) => {
+        const records = res?.data?.records || [];
+        records.forEach((rec) => {
+          if (editRecord?.id && rec.id === editRecord.id) return;
+          const recItems = Array.isArray(rec.items) ? rec.items : [];
+          recItems.forEach((bi) => {
+            if (bi.alreadyBilled) return;
+            if (bi.orderItemKey && !billedByKey.has(bi.orderItemKey)) {
+              billedByKey.set(bi.orderItemKey, rec.billNo || 'Previous Bill');
+            }
+            const oNo = String(bi.orderNo || bi.barcode || '').trim();
+            const bName = String(bi.name || '').trim().toLowerCase();
+            if (oNo && bName) {
+              const pairKey = `${oNo}::${bName}`;
+              if (!billedByOrderAndName.has(pairKey)) {
+                billedByOrderAndName.set(pairKey, rec.billNo || 'Previous Bill');
+              }
+            }
+          });
+        });
+      });
+
+      return generatedItems.map((it) => {
+        const pairKey = `${String(it.orderNo || '').trim()}::${String(it.name || '').trim().toLowerCase()}`;
+        const matchedBillNo =
+          (it.orderItemKey && billedByKey.get(it.orderItemKey)) ||
+          billedByOrderAndName.get(pairKey) ||
+          '';
+        if (matchedBillNo) {
+          return { ...it, alreadyBilled: true, billedInBillNo: matchedBillNo };
+        }
+        return { ...it, alreadyBilled: false, billedInBillNo: '' };
+      });
+    } catch {
+      return generatedItems;
+    }
+  };
+
   // Auto-generate bill items & customer info from a TailoringOrder
   const loadOrderIntoBill = async (orderId) => {
     if (!orderId) return;
@@ -727,7 +778,9 @@ export default function BillDesignerModal({
         setCustomerAddress(order.customer.address || '');
       }
 
-      const generatedItems = mapOrderToBillItems(order);
+      const rawGenerated = mapOrderToBillItems(order);
+      const generatedItems = await markAlreadyBilledItems(rawGenerated, [order.orderNo]);
+      const billedCount = generatedItems.filter((i) => i.alreadyBilled).length;
 
       setItems(generatedItems);
       setLinkedOrder({
@@ -739,7 +792,11 @@ export default function BillDesignerModal({
       setIsSubmitted(false);
       setOrderDropdownOpen(false);
       setOrderSearch('');
-      toast.success(`Bill generated from ${order.orderNo || 'order'} (${generatedItems.length} items)`);
+      if (billedCount > 0) {
+        toast.success(`Loaded ${order.orderNo}: ${billedCount} already billed (blurred), ${generatedItems.length - billedCount} to bill`);
+      } else {
+        toast.success(`Bill generated from ${order.orderNo || 'order'} (${generatedItems.length} items)`);
+      }
     } catch (err) {
       console.error('Failed to load order for billing:', err);
       toast.error('Could not load order details');
@@ -753,14 +810,22 @@ export default function BillDesignerModal({
     setLoadingOrder(true);
     try {
       const results = await Promise.all(ordersToLoad.map((o) => getTailoringOrder(o.id)));
-      const allItems = results.flatMap((r) => (r.data ? mapOrderToBillItems(r.data) : []));
+      const loadedOrders = results.map((r) => r.data).filter(Boolean);
+      const rawItems = loadedOrders.flatMap((o) => mapOrderToBillItems(o));
+      const allItems = await markAlreadyBilledItems(rawItems, loadedOrders.map((o) => o.orderNo));
+      const billedCount = allItems.filter((i) => i.alreadyBilled).length;
+
       setItems(allItems);
       setLinkedOrder({
         id: 'ALL',
         orderNo: `${ordersToLoad.length} Orders`,
       });
       setIsSubmitted(false);
-      toast.success(`Bill generated from all ${ordersToLoad.length} orders (${allItems.length} items)`);
+      if (billedCount > 0) {
+        toast.success(`Loaded ${ordersToLoad.length} orders: ${billedCount} already billed (blurred), ${allItems.length - billedCount} to bill`);
+      } else {
+        toast.success(`Bill generated from all ${ordersToLoad.length} orders (${allItems.length} items)`);
+      }
     } catch {
       toast.error('Could not load all orders');
     } finally {
@@ -837,10 +902,10 @@ export default function BillDesignerModal({
     toast.success('Bill cleared');
   };
 
-  // Financial Calculations
+  // Financial Calculations (only active / unbilled items)
   const subtotal = useMemo(() => {
-    return items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.price) || 0), 0);
-  }, [items]);
+    return activeItems.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.price) || 0), 0);
+  }, [activeItems]);
 
   const discountAmount = useMemo(() => {
     const val = Number(discountVal) || 0;
@@ -864,8 +929,8 @@ export default function BillDesignerModal({
   const advanceAmountNum = Math.max(0, Number(advanceAmount) || 0);
   const balanceAmount = Math.max(0, grandTotal - advanceAmountNum);
 
-  const totalQuantity = Number(items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0).toFixed(2));
-  const totalItemsCount = items.length;
+  const totalQuantity = Number(activeItems.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0).toFixed(2));
+  const totalItemsCount = activeItems.length;
 
   const changeDue = useMemo(() => {
     if (paymentMode?.toLowerCase() !== 'cash' || !cashTendered) return 0;
@@ -901,7 +966,7 @@ export default function BillDesignerModal({
       billNo,
       billTitle,
       date: billDate,
-      items,
+      items: activeItems,
       subtotal,
       discountAmount,
       taxRate,
@@ -978,8 +1043,8 @@ export default function BillDesignerModal({
 
   // Submit bill to payment records database (handles both create and edit)
   const handleSubmitBill = async () => {
-    if (items.length === 0) {
-      toast.error('Add at least one item before submitting the bill');
+    if (activeItems.length === 0) {
+      toast.error('Add at least one unbilled item before submitting the bill');
       return;
     }
     if (isSubmitted && !editRecord) {
@@ -1006,7 +1071,7 @@ export default function BillDesignerModal({
         customerName,
         customerPhone,
         paymentMode,
-        items,
+        items: activeItems,
         subtotal,
         discountAmount,
         taxRate,
@@ -1042,8 +1107,8 @@ export default function BillDesignerModal({
 
   // High-Precision Print Engine that fits the paper and includes scannable QR Code
   const handlePrint = () => {
-    if (items.length === 0) {
-      toast.error('Add at least one item to print the bill');
+    if (activeItems.length === 0) {
+      toast.error('Add at least one unbilled item to print the bill');
       return;
     }
 
@@ -1316,7 +1381,7 @@ export default function BillDesignerModal({
                 </tr>
               </thead>
               <tbody>
-                ${items.map((it, idx) => `
+                ${activeItems.map((it, idx) => `
                   <tr>
                     <td class="text-left">${idx + 1}</td>
                     <td class="text-left">
@@ -1503,7 +1568,7 @@ export default function BillDesignerModal({
             <button
               type="button"
               onClick={handleSubmitBill}
-              disabled={items.length === 0 || isSubmitting || (isSubmitted && !editRecord)}
+              disabled={activeItems.length === 0 || isSubmitting || (isSubmitted && !editRecord)}
               className={`btn-sm font-semibold flex items-center gap-1.5 shadow-sm transition-all ${
                 isSubmitted && !editRecord
                   ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-default'
@@ -1517,7 +1582,7 @@ export default function BillDesignerModal({
             <button
               type="button"
               onClick={handlePrint}
-              disabled={items.length === 0}
+              disabled={activeItems.length === 0}
               className="btn-sm btn-primary shadow-md flex items-center gap-1.5"
             >
               <Printer className="w-4 h-4" /> Print Bill
@@ -2049,7 +2114,7 @@ export default function BillDesignerModal({
             <div className="card overflow-hidden">
               <div className="p-3 bg-surface-elevated border-b border-surface-border flex items-center justify-between">
                 <span className="text-xs font-bold text-gray-800 uppercase tracking-wider">
-                  Bill Line Items ({items.length})
+                  Bill Line Items ({activeItems.length}{items.length !== activeItems.length ? ` of ${items.length}` : ''})
                 </span>
                 <div className="flex items-center gap-3">
                   <button
@@ -2088,24 +2153,46 @@ export default function BillDesignerModal({
                       </tr>
                     ) : (
                       items.map((it, idx) => (
-                        <tr key={it.id} className="hover:bg-brand-50/20">
-                          <td className="font-mono text-gray-500">{idx + 1}</td>
+                        <tr
+                          key={it.id}
+                          className={it.alreadyBilled ? 'bg-gray-100/80 opacity-60' : 'hover:bg-brand-50/20'}
+                        >
+                          <td className={`font-mono text-gray-500 ${it.alreadyBilled ? 'blur-[0.6px]' : ''}`}>{idx + 1}</td>
                           <td>
-                            <input
-                              type="text"
-                              className="w-full bg-transparent font-medium text-gray-900 focus:outline-none focus:border-b border-brand-500"
-                              value={it.name}
-                              onChange={(e) => handleUpdateItem(it.id, 'name', e.target.value)}
-                            />
-                            <input
-                              type="text"
-                              className="w-full bg-transparent text-[10px] text-gray-500 focus:outline-none focus:border-b border-brand-300 mt-0.5"
-                              placeholder="Optional note / details..."
-                              value={it.note || ''}
-                              onChange={(e) => handleUpdateItem(it.id, 'note', e.target.value)}
-                            />
+                            <div className={it.alreadyBilled ? 'blur-[0.6px] pointer-events-none select-none' : ''}>
+                              <input
+                                type="text"
+                                className="w-full bg-transparent font-medium text-gray-900 focus:outline-none focus:border-b border-brand-500"
+                                value={it.name}
+                                onChange={(e) => handleUpdateItem(it.id, 'name', e.target.value)}
+                                disabled={it.alreadyBilled}
+                              />
+                              <input
+                                type="text"
+                                className="w-full bg-transparent text-[10px] text-gray-500 focus:outline-none focus:border-b border-brand-300 mt-0.5"
+                                placeholder="Optional note / details..."
+                                value={it.note || ''}
+                                onChange={(e) => handleUpdateItem(it.id, 'note', e.target.value)}
+                                disabled={it.alreadyBilled}
+                              />
+                            </div>
+                            {it.alreadyBilled && (
+                              <div className="mt-1 flex items-center gap-2">
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold">
+                                  Already Billed{it.billedInBillNo ? ` (${it.billedInBillNo})` : ''}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateItem(it.id, 'alreadyBilled', false)}
+                                  className="text-[10px] font-semibold text-purple-700 hover:underline"
+                                  title="Include this item in this bill anyway"
+                                >
+                                  Re-bill
+                                </button>
+                              </div>
+                            )}
                           </td>
-                          <td>
+                          <td className={it.alreadyBilled ? 'blur-[0.6px] pointer-events-none' : ''}>
                             <div className="flex items-center justify-center gap-1">
                               <button
                                 type="button"
@@ -2143,20 +2230,21 @@ export default function BillDesignerModal({
                               </button>
                             </div>
                           </td>
-                          <td className="text-right">
+                          <td className={`text-right ${it.alreadyBilled ? 'blur-[0.6px] pointer-events-none' : ''}`}>
                             <input
                               type="number"
                               step="0.01"
                               min="0"
                               className="w-20 text-right font-medium text-xs bg-gray-50 border border-gray-200 rounded py-0.5 px-1.5"
                               value={it.price}
+                              disabled={it.alreadyBilled}
                               onChange={(e) => {
                                 const val = parseFloat(e.target.value);
                                 handleUpdateItem(it.id, 'price', isNaN(val) ? 0 : Math.max(0, val));
                               }}
                             />
                           </td>
-                          <td className="text-right font-bold text-gray-900 font-mono">
+                          <td className={`text-right font-bold text-gray-900 font-mono ${it.alreadyBilled ? 'blur-[0.6px]' : ''}`}>
                             ₹ {formatINR((Number(it.quantity) || 0) * (Number(it.price) || 0))}
                           </td>
                           <td className="text-center">
@@ -2467,14 +2555,14 @@ export default function BillDesignerModal({
                     </tr>
                   </thead>
                   <tbody>
-                    {items.length === 0 ? (
+                    {activeItems.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="text-center py-4 text-gray-400 italic">
                           (Items will appear here)
                         </td>
                       </tr>
                     ) : (
-                      items.map((it, idx) => (
+                      activeItems.map((it, idx) => (
                         <tr key={it.id} className="py-1">
                           <td className="text-left align-top">{idx + 1}</td>
                           <td className="text-left align-top font-normal">
@@ -2583,7 +2671,7 @@ export default function BillDesignerModal({
               <button
                 type="button"
                 onClick={handleSubmitBill}
-                disabled={items.length === 0 || isSubmitting || (isSubmitted && !editRecord)}
+                disabled={activeItems.length === 0 || isSubmitting || (isSubmitted && !editRecord)}
                 className={`py-3 px-4 rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-md transition-all ${
                   isSubmitted && !editRecord
                     ? 'bg-emerald-50 text-emerald-800 border-2 border-emerald-300 cursor-default shadow-xs'
@@ -2608,7 +2696,7 @@ export default function BillDesignerModal({
               <button
                 type="button"
                 onClick={handlePrint}
-                disabled={items.length === 0}
+                disabled={activeItems.length === 0}
                 className="py-3 px-4 btn-primary rounded-xl text-sm font-bold flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition-all cursor-pointer"
               >
                 <Printer className="w-5 h-5" /> Print Bill
