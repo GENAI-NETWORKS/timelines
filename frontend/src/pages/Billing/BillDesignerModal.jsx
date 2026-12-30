@@ -712,44 +712,53 @@ export default function BillDesignerModal({
   };
 
   // Mark items that were already billed in previous saved bills for the same order
-  const markAlreadyBilledItems = async (generatedItems, orderNos = []) => {
+  const markAlreadyBilledItems = async (generatedItems, orderNos = [], fallbackSearchTerms = []) => {
     const uniqueOrderNos = [...new Set(orderNos.filter(Boolean))];
-    if (uniqueOrderNos.length === 0 || generatedItems.length === 0) return generatedItems;
+    const searchTerms = [...new Set([...uniqueOrderNos, ...fallbackSearchTerms.filter(Boolean)])];
+    if (searchTerms.length === 0 || generatedItems.length === 0) return generatedItems;
     try {
       const responses = await Promise.all(
-        uniqueOrderNos.map((no) => getBillingRecords({ search: no, limit: 50 }).catch(() => null))
+        searchTerms.map((term) => getBillingRecords({ search: term, limit: 50 }).catch(() => null))
       );
+      const seenRecordIds = new Set();
+      const allRecords = [];
+      responses.forEach((res) => {
+        (res?.data?.records || []).forEach((rec) => {
+          if (editRecord?.id && rec.id === editRecord.id) return;
+          if (rec.id && seenRecordIds.has(rec.id)) return;
+          if (rec.id) seenRecordIds.add(rec.id);
+          allRecords.push(rec);
+        });
+      });
+
       const billedByKey = new Map();
       const billedByOrderAndName = new Map();
 
-      responses.forEach((res) => {
-        const records = res?.data?.records || [];
-        records.forEach((rec) => {
-          if (editRecord?.id && rec.id === editRecord.id) return;
-          const recItems = Array.isArray(rec.items) ? rec.items : [];
-          recItems.forEach((bi) => {
-            if (bi.alreadyBilled) return;
-            if (bi.orderItemKey && !billedByKey.has(bi.orderItemKey)) {
-              billedByKey.set(bi.orderItemKey, rec.billNo || 'Previous Bill');
+      allRecords.forEach((rec) => {
+        const recItems = Array.isArray(rec.items) ? rec.items : [];
+        recItems.forEach((bi) => {
+          if (bi.alreadyBilled) return;
+          if (bi.orderItemKey && !billedByKey.has(bi.orderItemKey)) {
+            billedByKey.set(bi.orderItemKey, rec.billNo || 'Previous Bill');
+          }
+          const oNo = String(bi.orderNo || bi.barcode || '').trim();
+          const bName = String(bi.name || '').trim().toLowerCase();
+          if (oNo && bName) {
+            const pairKey = `${oNo}::${bName}`;
+            if (!billedByOrderAndName.has(pairKey)) {
+              billedByOrderAndName.set(pairKey, []);
             }
-            const oNo = String(bi.orderNo || bi.barcode || '').trim();
-            const bName = String(bi.name || '').trim().toLowerCase();
-            if (oNo && bName) {
-              const pairKey = `${oNo}::${bName}`;
-              if (!billedByOrderAndName.has(pairKey)) {
-                billedByOrderAndName.set(pairKey, rec.billNo || 'Previous Bill');
-              }
-            }
-          });
+            billedByOrderAndName.get(pairKey).push(rec.billNo || 'Previous Bill');
+          }
         });
       });
 
       return generatedItems.map((it) => {
         const pairKey = `${String(it.orderNo || '').trim()}::${String(it.name || '').trim().toLowerCase()}`;
-        const matchedBillNo =
-          (it.orderItemKey && billedByKey.get(it.orderItemKey)) ||
-          billedByOrderAndName.get(pairKey) ||
-          '';
+        const keyMatch = it.orderItemKey && billedByKey.get(it.orderItemKey);
+        const nameQueue = billedByOrderAndName.get(pairKey);
+        const nameMatch = nameQueue && nameQueue.length > 0 ? nameQueue.shift() : '';
+        const matchedBillNo = keyMatch || nameMatch || '';
         if (matchedBillNo) {
           return { ...it, alreadyBilled: true, billedInBillNo: matchedBillNo };
         }
@@ -779,7 +788,11 @@ export default function BillDesignerModal({
       }
 
       const rawGenerated = mapOrderToBillItems(order);
-      const generatedItems = await markAlreadyBilledItems(rawGenerated, [order.orderNo]);
+      const generatedItems = await markAlreadyBilledItems(
+        rawGenerated,
+        [order.orderNo],
+        [order.customer?.phone, order.customer?.name]
+      );
       const billedCount = generatedItems.filter((i) => i.alreadyBilled).length;
 
       setItems(generatedItems);
@@ -812,7 +825,11 @@ export default function BillDesignerModal({
       const results = await Promise.all(ordersToLoad.map((o) => getTailoringOrder(o.id)));
       const loadedOrders = results.map((r) => r.data).filter(Boolean);
       const rawItems = loadedOrders.flatMap((o) => mapOrderToBillItems(o));
-      const allItems = await markAlreadyBilledItems(rawItems, loadedOrders.map((o) => o.orderNo));
+      const allItems = await markAlreadyBilledItems(
+        rawItems,
+        loadedOrders.map((o) => o.orderNo),
+        loadedOrders.flatMap((o) => [o.customer?.phone, o.customer?.name])
+      );
       const billedCount = allItems.filter((i) => i.alreadyBilled).length;
 
       setItems(allItems);

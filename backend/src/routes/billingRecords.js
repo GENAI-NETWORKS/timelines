@@ -290,7 +290,7 @@ router.get('/', protect, requireBillingAccess, async (req, res, next) => {
 
     if (search) {
       conditions.push(`(
-        billNo LIKE ? OR customerName LIKE ? OR customerPhone LIKE ?
+        billNo LIKE ? OR customerName LIKE ? OR customerPhone LIKE ? OR items LIKE ?
         OR customerName IN (
           SELECT c.name FROM Customer c
           INNER JOIN TailoringOrder t ON t.customerId = c.customerId
@@ -307,7 +307,7 @@ router.get('/', protect, requireBillingAccess, async (req, res, next) => {
         )
       )`);
       const like = `%${search}%`;
-      params.push(like, like, like, like, like, like);
+      params.push(like, like, like, like, like, like, like);
     }
     if (paymentMode) {
       conditions.push('LOWER(paymentMode) = LOWER(?)');
